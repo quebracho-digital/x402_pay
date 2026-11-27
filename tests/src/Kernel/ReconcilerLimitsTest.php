@@ -107,10 +107,10 @@ final class ReconcilerLimitsTest extends KernelTestBase {
     return [$row['status'], $row['error']];
   }
 
-  // --- 1. Pending rows that sent nothing --------------------------------------------------------------
+  // --- 1. Pending rows that sent nothing ---
 
   /**
-   * Nothing sent, nonce known, expired and unspent: closed, never examined again.
+   * Nothing sent, nonce known, expired and unspent: closed for good.
    */
   public function testAnExpiredUnspentAuthorizationThatSentNothingIsClosed(): void {
     $id = $this->row('failed', 'unexpected_settle_error', '', 3600, self::NONCE, \Drupal::time()->getRequestTime() - 60);
@@ -121,9 +121,9 @@ final class ReconcilerLimitsTest extends KernelTestBase {
   }
 
   /**
-   * Nothing sent and no nonce to ask about: closed after a day, not skipped forever.
+   * Nothing sent and no nonce to ask about: closed after a day.
    */
-  public function testARowWithNothingToAskAboutIsClosedAfterADay(): void {
+  public function testRowWithNothingToAskAboutIsClosedAfterOneDay(): void {
     $young = $this->row('failed', 'unexpected_settle_error', '', 3600);
     $old = $this->row('failed', 'unexpected_settle_error', '', 2 * 86400);
     $outcomes = array_column($this->reconciler()->pending(), 'outcome', 'id');
@@ -143,13 +143,13 @@ final class ReconcilerLimitsTest extends KernelTestBase {
   /**
    * Spent although we sent nothing: someone else submitted it, a person looks.
    */
-  public function testASpentAuthorizationThatWeNeverSentIsFlagged(): void {
+  public function testSpentAuthorizationThatWeNeverSentIsFlagged(): void {
     $id = $this->row('failed', 'unexpected_settle_error', '', 3600, self::NONCE, \Drupal::time()->getRequestTime() - 60);
     $this->assertSame('authorization_used', array_column($this->reconciler([], TRUE)->pending(), 'outcome', 'id')[$id]);
     $this->assertSame(['failed', Reconciler::USED], $this->outcome($id));
   }
 
-  // --- 2. The weekly check in batches ------------------------------------------------------------------
+  // --- 2. The weekly check in batches ---
 
   /**
    * Inserts $n settled sales whose transactions have no receipt.
@@ -191,7 +191,7 @@ final class ReconcilerLimitsTest extends KernelTestBase {
   /**
    * A run that dies halfway leaves the week to do, not marked done.
    */
-  public function testARunThatDiesLeavesTheWeekToDo(): void {
+  public function testRunThatDiesLeavesTheWeekToDo(): void {
     $this->settledRows(3);
     $dying = function () {
       throw new \RuntimeException('node down');
@@ -210,12 +210,12 @@ final class ReconcilerLimitsTest extends KernelTestBase {
     $this->assertLessThanOrEqual(500, Reconciler::BATCH);
   }
 
-  // --- 3. Listeners hear what the reconciler changed ------------------------------------------------------
+  // --- 3. Listeners hear what the reconciler changed ---
 
   /**
    * A row the reconciler changes is dispatched once, with its new outcome.
    */
-  public function testAChangedRowIsDispatched(): void {
+  public function testChangedRowIsDispatched(): void {
     $heard = [];
     $this->container->get('event_dispatcher')->addListener(ReconcileEvent::class, function (ReconcileEvent $e) use (&$heard): void {
       $heard[] = [$e->id, $e->outcome, $e->entry['status'], $e->entry['error'], $e->previous['error']];
@@ -233,7 +233,7 @@ final class ReconcilerLimitsTest extends KernelTestBase {
   /**
    * A listener that throws does not stop the reconciler.
    */
-  public function testAThrowingListenerDoesNotStopTheRun(): void {
+  public function testThrowingListenerDoesNotStopTheRun(): void {
     $this->container->get('event_dispatcher')->addListener(ReconcileEvent::class, fn() => throw new \RuntimeException('listener down'));
     $a = $this->row('failed', 'settlement_pending', '0x' . str_repeat('a', 64));
     $b = $this->row('failed', 'settlement_pending', '0x' . str_repeat('b', 64));
@@ -245,7 +245,7 @@ final class ReconcilerLimitsTest extends KernelTestBase {
     $this->assertSame(['failed', 'transaction_reverted'], $this->outcome($b));
   }
 
-  // --- 4. The refused-payments limit counts only the buyer's mistakes --------------------------------
+  // --- 4. Refused-payments limit counts the buyer's mistakes ---
 
   /**
    * A real payment for the offer, with a fresh nonce each time.
@@ -261,7 +261,10 @@ final class ReconcilerLimitsTest extends KernelTestBase {
    */
   private function facilitator(array $receipt): void {
     $facilitator = $this->createMock(Facilitator::class);
-    $facilitator->method('verify')->willReturn(['isValid' => TRUE, 'payer' => '0x857b06519E91e3A54538791bDbb0E22373e36b66']);
+    $facilitator->method('verify')->willReturn([
+      'isValid' => TRUE,
+      'payer' => '0x857b06519E91e3A54538791bDbb0E22373e36b66',
+    ]);
     $facilitator->method('settle')->willReturn($receipt);
     $facilitators = $this->createMock(Facilitators::class);
     $facilitators->method('for')->willReturn($facilitator);
@@ -273,7 +276,12 @@ final class ReconcilerLimitsTest extends KernelTestBase {
    */
   public function testFacilitatorFailuresDoNotCountAgainstTheBuyer(): void {
     $this->config('x402_pay.settings')->set('refused_payments', 2)->save();
-    $this->facilitator(['success' => FALSE, 'errorReason' => 'unexpected_settle_error', 'transaction' => '', 'network' => 'eip155:5042002']);
+    $this->facilitator([
+      'success' => FALSE,
+      'errorReason' => 'unexpected_settle_error',
+      'transaction' => '',
+      'network' => 'eip155:5042002',
+    ]);
     $req = Networks::requirements('eip155:5042002', '0.01', self::PAY_TO);
     $gate = $this->container->get('x402_pay.gate');
     $statuses = [];

@@ -50,7 +50,17 @@ final class A2aEndpointTest extends KernelTestBase {
   /**
    * {@inheritdoc}
    */
-  protected static $modules = ['x402_pay', 'x402_pay_a2a', 'key', 'entity_test', 'field', 'user', 'system', 'text', 'filter'];
+  protected static $modules = [
+    'x402_pay',
+    'x402_pay_a2a',
+    'key',
+    'entity_test',
+    'field',
+    'user',
+    'system',
+    'text',
+    'filter',
+  ];
 
   /**
    * How many times the facilitator settled.
@@ -89,10 +99,18 @@ final class A2aEndpointTest extends KernelTestBase {
     EntityTest::create(['name' => 'Free page'])->save();
 
     $facilitator = $this->createMock(Facilitator::class);
-    $facilitator->method('verify')->willReturn(['isValid' => TRUE, 'payer' => '0x857b06519E91e3A54538791bDbb0E22373e36b66']);
+    $facilitator->method('verify')->willReturn([
+      'isValid' => TRUE,
+      'payer' => '0x857b06519E91e3A54538791bDbb0E22373e36b66',
+    ]);
     $facilitator->method('settle')->willReturnCallback(function (array $payment, array $req): array {
       ++$this->settles;
-      return ['success' => TRUE, 'transaction' => self::TX, 'network' => $req['network'], 'payer' => '0x857b06519E91e3A54538791bDbb0E22373e36b66'];
+      return [
+        'success' => TRUE,
+        'transaction' => self::TX,
+        'network' => $req['network'],
+        'payer' => '0x857b06519E91e3A54538791bDbb0E22373e36b66',
+      ];
     });
     $facilitators = $this->createMock(Facilitators::class);
     $facilitators->method('for')->willReturn($facilitator);
@@ -110,7 +128,12 @@ final class A2aEndpointTest extends KernelTestBase {
    * A JSON-RPC call to /a2a; returns the decoded answer.
    */
   private function rpc(string $method, array $params, bool $activated = TRUE, string $version = A2a::V03): array {
-    $request = Request::create('/a2a', 'POST', content: json_encode(['jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $params]));
+    $request = Request::create('/a2a', 'POST', content: json_encode([
+      'jsonrpc' => '2.0',
+      'id' => 1,
+      'method' => $method,
+      'params' => $params,
+    ]));
     $request->headers->set('Content-Type', 'application/json');
     if ($activated) {
       $request->headers->set('X-A2A-Extensions', A2a::EXTENSION_V02);
@@ -128,12 +151,14 @@ final class A2aEndpointTest extends KernelTestBase {
    * Asks for a skill with a data part.
    */
   private function ask(array $data, bool $activated = TRUE): array {
-    return $this->rpc('message/send', ['message' => [
-      'kind' => 'message',
-      'role' => 'user',
-      'messageId' => 'm-' . bin2hex(random_bytes(4)),
-      'parts' => [['kind' => 'data', 'data' => $data]],
-    ]], $activated);
+    return $this->rpc('message/send', [
+      'message' => [
+        'kind' => 'message',
+        'role' => 'user',
+        'messageId' => 'm-' . bin2hex(random_bytes(4)),
+        'parts' => [['kind' => 'data', 'data' => $data]],
+      ],
+    ], $activated);
   }
 
   /**
@@ -142,15 +167,17 @@ final class A2aEndpointTest extends KernelTestBase {
   private function pay(array $task): array {
     $required = $task['status']['message']['metadata'][A2a::REQUIRED];
     $payment = (new EvmExact(new Signer(self::BUYER)))->pay($required, $required['accepts'][0]);
-    return $this->rpc('message/send', ['message' => [
-      'kind' => 'message',
-      'role' => 'user',
-      'messageId' => 'm-' . bin2hex(random_bytes(4)),
-      'taskId' => $task['id'],
-      'contextId' => $task['contextId'],
-      'parts' => [['kind' => 'text', 'text' => 'paying']],
-      'metadata' => [A2a::STATUS => A2a::PAYMENT_SUBMITTED, A2a::PAYLOAD => $payment],
-    ]]);
+    return $this->rpc('message/send', [
+      'message' => [
+        'kind' => 'message',
+        'role' => 'user',
+        'messageId' => 'm-' . bin2hex(random_bytes(4)),
+        'taskId' => $task['id'],
+        'contextId' => $task['contextId'],
+        'parts' => [['kind' => 'text', 'text' => 'paying']],
+        'metadata' => [A2a::STATUS => A2a::PAYMENT_SUBMITTED, A2a::PAYLOAD => $payment],
+      ],
+    ]);
   }
 
   // --- The agent card ----------------------------------------------------------------------------------------
@@ -182,21 +209,38 @@ final class A2aEndpointTest extends KernelTestBase {
   /**
    * A skill from another module is announced and runs.
    */
-  public function testASkillFromAnotherModuleIsAnnouncedAndRuns(): void {
+  public function testSkillFromAnotherModuleIsAnnouncedAndRuns(): void {
     $skill = new class implements SkillInterface {
 
+      /**
+       * {@inheritdoc}
+       */
       public function id(): string {
         return 'test.echo';
       }
 
+      /**
+       * {@inheritdoc}
+       */
       public function card(): array {
-        return ['id' => 'test.echo', 'name' => 'Echo', 'description' => 'Says hi.', 'tags' => ['test']];
+        return [
+          'id' => 'test.echo',
+          'name' => 'Echo',
+          'description' => 'Says hi.',
+          'tags' => ['test'],
+        ];
       }
 
+      /**
+       * {@inheritdoc}
+       */
       public function price(array $message): ?array {
         return NULL;
       }
 
+      /**
+       * {@inheritdoc}
+       */
       public function execute(array $message, string $taskId, string $contextId): array {
         return ['state' => A2a::COMPLETED, 'parts' => [['text' => 'hi']]];
       }
@@ -261,7 +305,7 @@ final class A2aEndpointTest extends KernelTestBase {
   /**
    * A paid product is delivered as markdown, with the receipt, and logged.
    */
-  public function testAPaidProductIsDeliveredAndLogged(): void {
+  public function testPaidProductIsDeliveredAndLogged(): void {
     $task = $this->ask(['skill' => 'x402.product', 'entity_type' => 'entity_test', 'id' => '1'])['result'];
     $done = $this->pay($task)['result'];
     $this->assertSame('completed', $done['status']['state']);
@@ -282,11 +326,17 @@ final class A2aEndpointTest extends KernelTestBase {
     $task = $this->ask(['skill' => 'x402.product', 'entity_type' => 'entity_test', 'id' => '1'])['result'];
     $required = $task['status']['message']['metadata'][A2a::REQUIRED];
     $payment = (new EvmExact(new Signer(self::BUYER)))->pay($required, $required['accepts'][0]);
-    $send = fn() => $this->rpc('message/send', ['message' => [
-      'kind' => 'message', 'role' => 'user', 'messageId' => 'm-1', 'taskId' => $task['id'], 'contextId' => $task['contextId'],
-      'parts' => [['kind' => 'text', 'text' => 'paying']],
-      'metadata' => [A2a::STATUS => A2a::PAYMENT_SUBMITTED, A2a::PAYLOAD => $payment],
-    ]])['result'];
+    $send = fn() => $this->rpc('message/send', [
+      'message' => [
+        'kind' => 'message',
+        'role' => 'user',
+        'messageId' => 'm-1',
+        'taskId' => $task['id'],
+        'contextId' => $task['contextId'],
+        'parts' => [['kind' => 'text', 'text' => 'paying']],
+        'metadata' => [A2a::STATUS => A2a::PAYMENT_SUBMITTED, A2a::PAYLOAD => $payment],
+      ],
+    ])['result'];
     $first = $send();
     $again = $send();
     $this->assertSame($first['status']['message']['metadata'][A2a::RECEIPTS], $again['status']['message']['metadata'][A2a::RECEIPTS]);
@@ -306,13 +356,13 @@ final class A2aEndpointTest extends KernelTestBase {
   /**
    * A free entity is not sold over A2A.
    */
-  public function testAFreeEntityIsNotForSale(): void {
+  public function testFreeEntityIsNotForSale(): void {
     $out = $this->ask(['skill' => 'x402.product', 'entity_type' => 'entity_test', 'id' => '2']);
     $this->assertSame(A2a::INVALID_PARAMS, $out['error']['code']);
   }
 
   /**
-   * What the visitor may not view is not offered, and says no more than "not found".
+   * What the visitor may not view is not offered, and is "not found".
    */
   public function testWhatTheVisitorCannotViewIsNotOffered(): void {
     Role::load(AccountInterface::ANONYMOUS_ROLE)->revokePermission('view test entity')->save();
@@ -324,9 +374,14 @@ final class A2aEndpointTest extends KernelTestBase {
   /**
    * A denied sale is not offered.
    */
-  public function testADeniedSaleIsNotOffered(): void {
+  public function testDeniedSaleIsNotOffered(): void {
     $this->container->get('event_dispatcher')->addListener(PriceEvent::class, fn(PriceEvent $e) => $e->deny());
-    $this->assertSame(A2a::INVALID_PARAMS, $this->ask(['skill' => 'x402.product', 'entity_type' => 'entity_test', 'id' => '1'])['error']['code']);
+    $answer = $this->ask([
+      'skill' => 'x402.product',
+      'entity_type' => 'entity_test',
+      'id' => '1',
+    ]);
+    $this->assertSame(A2a::INVALID_PARAMS, $answer['error']['code']);
   }
 
   /**
@@ -351,10 +406,16 @@ final class A2aEndpointTest extends KernelTestBase {
   /**
    * A product can be named by its URL on this site, never fetched.
    */
-  public function testAProductCanBeNamedByItsUrlOnThisSiteOnly(): void {
+  public function testProductCanBeNamedByItsUrlOnThisSiteOnly(): void {
     $task = $this->ask(['skill' => 'x402.product', 'url' => '/entity_test/1'])['result'];
     $this->assertSame('input-required', $task['status']['state']);
-    foreach (['https://evil.example/entity_test/1', '//evil.example/entity_test/1', 'file:///etc/passwd', '/admin/config'] as $url) {
+    $urls = [
+      'https://evil.example/entity_test/1',
+      '//evil.example/entity_test/1',
+      'file:///etc/passwd',
+      '/admin/config',
+    ];
+    foreach ($urls as $url) {
       $this->assertSame(A2a::INVALID_PARAMS, $this->ask(['skill' => 'x402.product', 'url' => $url])['error']['code'] ?? NULL, $url);
     }
   }
@@ -383,18 +444,27 @@ final class A2aEndpointTest extends KernelTestBase {
     $this->assertSame(405, $this->handle(Request::create('/a2a', 'GET'))->getStatusCode());
   }
 
-  // --- Products that take input (a service sold per call) -------------------------------------------------
+  // --- Products that take input (a service sold per call) ---
 
   /**
    * The buyer's input reaches the delivery as a JSON POST, as over HTTP.
    */
-  public function testTheInputReachesTheDeliveryAsAJsonPost(): void {
+  public function testTheInputReachesTheDeliveryAsJsonPost(): void {
     $seen = NULL;
     $this->container->get('event_dispatcher')->addListener(DeliveryEvent::class, function (DeliveryEvent $e) use (&$seen): void {
-      $seen = [$e->request->getMethod(), json_decode($e->request->getContent(), TRUE), $e->request->headers->get('Content-Type')];
+      $seen = [
+        $e->request->getMethod(),
+        json_decode($e->request->getContent(), TRUE),
+        $e->request->headers->get('Content-Type'),
+      ];
       $e->setResponse(new JsonResponse(['verdict' => 'hire', 'input' => $seen[1]]));
     });
-    $task = $this->ask(['skill' => 'x402.product', 'entity_type' => 'entity_test', 'id' => '1', 'input' => ['listing' => '7', 'budget' => 0.05]])['result'];
+    $task = $this->ask([
+      'skill' => 'x402.product',
+      'entity_type' => 'entity_test',
+      'id' => '1',
+      'input' => ['listing' => '7', 'budget' => 0.05],
+    ])['result'];
     $done = $this->pay($task)['result'];
     $this->assertSame(['POST', ['listing' => '7', 'budget' => 0.05], 'application/json'], $seen);
     // A JSON delivery is a data part; markdown is a text part.
@@ -414,9 +484,17 @@ final class A2aEndpointTest extends KernelTestBase {
   /**
    * A delivery that is not 2xx is not charged and its body is not sent.
    */
-  public function testAFailedDeliveryIsNotCharged(): void {
-    $this->container->get('event_dispatcher')->addListener(DeliveryEvent::class, fn(DeliveryEvent $e) => $e->setResponse(new JsonResponse(['error' => 'bad listing'], 400)));
-    $task = $this->ask(['skill' => 'x402.product', 'entity_type' => 'entity_test', 'id' => '1', 'input' => ['listing' => 'x']])['result'];
+  public function testFailedDeliveryIsNotCharged(): void {
+    $this->container->get('event_dispatcher')->addListener(
+      DeliveryEvent::class,
+      fn(DeliveryEvent $e) => $e->setResponse(new JsonResponse(['error' => 'bad listing'], 400)),
+    );
+    $task = $this->ask([
+      'skill' => 'x402.product',
+      'entity_type' => 'entity_test',
+      'id' => '1',
+      'input' => ['listing' => 'x'],
+    ])['result'];
     $done = $this->pay($task)['result'];
     $this->assertSame('failed', $done['status']['state']);
     $this->assertSame(0, $this->settles);
@@ -425,24 +503,41 @@ final class A2aEndpointTest extends KernelTestBase {
   /**
    * Another module's skill can sell a product through the module's own service.
    */
-  public function testASkillCanSellAProductThroughTheProductService(): void {
+  public function testSkillCanSellProductThroughTheProductService(): void {
     $products = $this->container->get('x402_pay_a2a.product');
     $skill = new class($products) implements SkillInterface {
 
       public function __construct(private readonly ProductSkill $products) {}
 
+      /**
+       * {@inheritdoc}
+       */
       public function id(): string {
         return 'test.terms';
       }
 
+      /**
+       * {@inheritdoc}
+       */
       public function card(): array {
-        return ['id' => 'test.terms', 'name' => 'Terms', 'description' => 'The terms of X.', 'tags' => []];
+        return [
+          'id' => 'test.terms',
+          'name' => 'Terms',
+          'description' => 'The terms of X.',
+          'tags' => [],
+        ];
       }
 
+      /**
+       * {@inheritdoc}
+       */
       public function price(array $message): ?array {
         return $this->products->price(EntityTest::load(1), $message);
       }
 
+      /**
+       * {@inheritdoc}
+       */
       public function execute(array $message, string $taskId, string $contextId): array {
         return $this->products->execute(EntityTest::load(1), $message, $taskId, $contextId);
       }

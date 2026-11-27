@@ -52,6 +52,8 @@ final class SweeperEurcTest extends UnitTestCase {
    *
    * @param array<string, int> $balances
    *   Lower-case token address => atomic balance, on every network.
+   * @param string $min
+   *   The minimum balance worth sweeping.
    */
   private function sweeper(array $balances, string $min = '0.01'): Sweeper {
     $handler = function ($request) use ($balances) {

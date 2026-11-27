@@ -133,10 +133,18 @@ final class MulticurrencyTest extends KernelTestBase {
    */
   private function facilitator(): void {
     $facilitator = $this->createMock(Facilitator::class);
-    $facilitator->method('verify')->willReturn(['isValid' => TRUE, 'payer' => '0x857b06519E91e3A54538791bDbb0E22373e36b66']);
+    $facilitator->method('verify')->willReturn([
+      'isValid' => TRUE,
+      'payer' => '0x857b06519E91e3A54538791bDbb0E22373e36b66',
+    ]);
     $facilitator->method('settle')->willReturnCallback(function (array $payment, array $req): array {
       $this->settled[] = $req;
-      return ['success' => TRUE, 'transaction' => self::TX, 'network' => $req['network'], 'payer' => '0x857b06519E91e3A54538791bDbb0E22373e36b66'];
+      return [
+        'success' => TRUE,
+        'transaction' => self::TX,
+        'network' => $req['network'],
+        'payer' => '0x857b06519E91e3A54538791bDbb0E22373e36b66',
+      ];
     });
     $facilitators = $this->createMock(Facilitators::class);
     $facilitators->method('for')->willReturn($facilitator);
@@ -154,7 +162,7 @@ final class MulticurrencyTest extends KernelTestBase {
   /**
    * A new field takes dollars only, as every field did before.
    */
-  public function testANewFieldTakesDollarsOnly(): void {
+  public function testNewFieldTakesDollarsOnly(): void {
     $settings = X402PriceItem::defaultFieldSettings();
     $this->assertSame([Networks::USD], $settings['currencies']);
     $this->assertSame([], $settings['amounts']);
@@ -200,9 +208,11 @@ final class MulticurrencyTest extends KernelTestBase {
   }
 
   /**
-   * An entity with its own dollar price and no euro one keeps the field's euro price.
+   * An entity's own dollar price keeps the field's euro price.
+   *
+   * The entity has no euro price of its own.
    */
-  public function testAMissingOwnPriceFallsBackToTheFieldsForThatCurrency(): void {
+  public function testMissingOwnPriceFallsBackToTheFieldsForThatCurrency(): void {
     $this->field->setSetting('allow_override', TRUE)->save();
     EntityTest::load(1)->set('field_price', ['enabled' => 1, 'amount' => '5', 'amount_eur' => ''])->save();
     $this->assertSame([Networks::USD => '5', Networks::EUR => '0.92'], $this->item()->prices());
@@ -222,7 +232,7 @@ final class MulticurrencyTest extends KernelTestBase {
   /**
    * A payment in euros settles on EURC and is logged with its token.
    */
-  public function testAPaymentInEurosSettlesOnEurcAndIsLoggedWithItsToken(): void {
+  public function testPaymentInEurosSettlesOnEurcAndIsLoggedWithItsToken(): void {
     $this->facilitator();
     $response = $this->pay($this->required(), 1);
     $this->assertSame(200, $response->getStatusCode(), $response->getContent());
@@ -235,7 +245,7 @@ final class MulticurrencyTest extends KernelTestBase {
   /**
    * A payment in dollars is logged with USDC.
    */
-  public function testAPaymentInDollarsIsLoggedWithUsdc(): void {
+  public function testPaymentInDollarsIsLoggedWithUsdc(): void {
     $this->facilitator();
     $this->pay($this->required(), 0);
     $row = \Drupal::database()->select('x402_pay_log', 'l')->fields('l')->execute()->fetchAssoc();
@@ -254,12 +264,14 @@ final class MulticurrencyTest extends KernelTestBase {
   }
 
   /**
-   * A price event that changes the dollar price withdraws a euro price it did not set.
+   * A price event that changes the dollar price withdraws a euro price.
+   *
+   * The euro price is one the event did not set.
    *
    * Otherwise a discount (or a surcharge) in dollars would leave the old
    * euro price on sale.
    */
-  public function testAPriceEventChangingDollarsWithdrawsEurosItDidNotSet(): void {
+  public function testPriceEventChangingDollarsWithdrawsEurosItDidNotSet(): void {
     $this->container->get('event_dispatcher')->addListener(PriceEvent::class, fn(PriceEvent $e) => $e->setPrice('2.00'));
     $accepts = $this->required()['accepts'];
     $this->assertSame([self::USDC], array_column($accepts, 'asset'));
@@ -269,7 +281,7 @@ final class MulticurrencyTest extends KernelTestBase {
   /**
    * A price event can set the price in each currency.
    */
-  public function testAPriceEventCanSetEachCurrency(): void {
+  public function testPriceEventCanSetEachCurrency(): void {
     $this->container->get('event_dispatcher')->addListener(PriceEvent::class, function (PriceEvent $e): void {
       $e->setPrice('2.00');
       $e->setPriceIn(Networks::EUR, '1.84');
@@ -290,9 +302,11 @@ final class MulticurrencyTest extends KernelTestBase {
   }
 
   /**
-   * Setting a price in a currency the network does not take is the caller's mistake.
+   * Setting a price in a currency the network does not take is a mistake.
+   *
+   * The mistake is the caller's.
    */
-  public function testAPriceEventCannotSetAnUnknownCurrency(): void {
+  public function testPriceEventCannotSetAnUnknownCurrency(): void {
     $this->container->get('event_dispatcher')->addListener(PriceEvent::class, fn(PriceEvent $e) => $e->setPriceIn('BTC', '1'));
     $this->assertSame(500, $this->get('/x402/entity_test/1')->getStatusCode());
   }
@@ -300,8 +314,11 @@ final class MulticurrencyTest extends KernelTestBase {
   /**
    * Moving the sale to a network without euros keeps only the dollar offer.
    */
-  public function testMovingToANetworkWithoutEurosKeepsOnlyDollars(): void {
-    $this->container->get('event_dispatcher')->addListener(PriceEvent::class, fn(PriceEvent $e) => $e->setNetwork('eip155:84532'));
+  public function testMovingToAnotherNetworkWithoutEurosKeepsOnlyDollars(): void {
+    $this->container->get('event_dispatcher')->addListener(
+      PriceEvent::class,
+      fn(PriceEvent $e) => $e->setNetwork('eip155:84532'),
+    );
     $accepts = $this->required()['accepts'];
     $this->assertCount(1, $accepts);
     $this->assertSame('eip155:84532', $accepts[0]['network']);
@@ -310,19 +327,44 @@ final class MulticurrencyTest extends KernelTestBase {
   /**
    * Field settings that tick euros on a network without them are refused.
    */
-  public function testEurosOnANetworkWithoutThemAreASettingsError(): void {
-    $errors = X402PriceItem::currencyErrors(['network' => 'eip155:5042002', 'currencies' => [Networks::USD, Networks::EUR], 'amount' => '1', 'amounts' => [Networks::EUR => '1']]);
+  public function testEurosOnNetworkWithoutThemAreSettingsError(): void {
+    $errors = X402PriceItem::currencyErrors([
+      'network' => 'eip155:5042002',
+      'currencies' => [Networks::USD, Networks::EUR],
+      'amount' => '1',
+      'amounts' => [Networks::EUR => '1'],
+    ]);
     $this->assertNotEmpty($errors);
-    $this->assertSame([], X402PriceItem::currencyErrors(['network' => self::ARC, 'currencies' => [Networks::USD, Networks::EUR], 'amount' => '1', 'amounts' => [Networks::EUR => '1']]));
+    $this->assertSame([], X402PriceItem::currencyErrors([
+      'network' => self::ARC,
+      'currencies' => [Networks::USD, Networks::EUR],
+      'amount' => '1',
+      'amounts' => [Networks::EUR => '1'],
+    ]));
   }
 
   /**
    * A ticked currency without an amount, or none ticked, is refused.
    */
   public function testEachTickedCurrencyNeedsAnAmount(): void {
-    $this->assertNotEmpty(X402PriceItem::currencyErrors(['network' => self::ARC, 'currencies' => [Networks::EUR], 'amount' => '1', 'amounts' => []]));
-    $this->assertNotEmpty(X402PriceItem::currencyErrors(['network' => self::ARC, 'currencies' => [], 'amount' => '1', 'amounts' => []]));
-    $this->assertNotEmpty(X402PriceItem::currencyErrors(['network' => self::ARC, 'currencies' => ['XXX'], 'amount' => '1', 'amounts' => []]));
+    $this->assertNotEmpty(X402PriceItem::currencyErrors([
+      'network' => self::ARC,
+      'currencies' => [Networks::EUR],
+      'amount' => '1',
+      'amounts' => [],
+    ]));
+    $this->assertNotEmpty(X402PriceItem::currencyErrors([
+      'network' => self::ARC,
+      'currencies' => [],
+      'amount' => '1',
+      'amounts' => [],
+    ]));
+    $this->assertNotEmpty(X402PriceItem::currencyErrors([
+      'network' => self::ARC,
+      'currencies' => ['XXX'],
+      'amount' => '1',
+      'amounts' => [],
+    ]));
   }
 
   /**
@@ -339,7 +381,7 @@ final class MulticurrencyTest extends KernelTestBase {
    * The discovery catalogue lists every offer.
    */
   public function testTheCatalogueListsEveryOffer(): void {
-    $response = $this->get('/x402/discovery/resources');
+    $response = $this->get('/x402/discovery');
     $this->assertSame(200, $response->getStatusCode(), $response->getContent());
     $items = json_decode($response->getContent(), TRUE)['items'];
     $this->assertSame([self::USDC, self::EURC], array_column($items[0]['accepts'], 'asset'));
