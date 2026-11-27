@@ -12,6 +12,7 @@ use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Url;
 use Drupal\x402_pay\Event\PriceEvent;
 use Drupal\x402_pay\Plugin\Field\FieldType\X402PriceItem;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
@@ -26,6 +27,7 @@ final class Catalog {
     private readonly EntityFieldManagerInterface $entityFieldManager,
     private readonly EntityRepositoryInterface $entityRepository,
     private readonly Delivery $delivery,
+    private readonly ?LoggerInterface $logger = NULL,
   ) {}
 
   /**
@@ -63,15 +65,20 @@ final class Catalog {
         $cache->addCacheableDependency($entity)->addCacheableDependency($access);
         if ($access->isAllowed()) {
           foreach (X402PriceItem::all($entity) as $item) {
-            $quote = $this->delivery->quote($request, $entity, $item);
             try {
+              $quote = $this->delivery->quote($request, $entity, $item);
               if (!$quote->isDenied()) {
                 $items[] = $this->item($entity, $item, $quote, $cache);
               }
             }
-            catch (\RuntimeException | \InvalidArgumentException) {
+            catch (\RuntimeException | \InvalidArgumentException $e) {
               // Cannot be sold (no usable seller key, a price the network
-              // cannot charge): the sale logs why, the catalogue skips it.
+              // cannot charge, a listener's bad price): skipped, and said.
+              $this->logger?->warning('x402 catalogue: @type @id skipped, it cannot be sold: @message', [
+                '@type' => $entity->getEntityTypeId(),
+                '@id' => $entity->id(),
+                '@message' => $e->getMessage(),
+              ]);
             }
           }
         }
@@ -99,7 +106,7 @@ final class Catalog {
       'type' => 'http',
       'x402Version' => 2,
       'lastUpdated' => $entity instanceof EntityChangedInterface ? date('c', $entity->getChangedTime()) : NULL,
-      'accepts' => [$this->delivery->requirements($quote, $item)],
+      'accepts' => $this->delivery->offers($quote, $item),
       'metadata' => [
         'description' => (string) $entity->label(),
         'method' => 'GET',

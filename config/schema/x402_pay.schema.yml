@@ -90,6 +90,18 @@ field.field_settings.x402_price:
     amount:
       type: string
       label: 'Price in USD'
+    currencies:
+      type: sequence
+      label: 'Currencies the field takes'
+      sequence:
+        type: string
+        label: 'Currency (USD or EUR)'
+    amounts:
+      type: sequence
+      label: 'Price in each currency beyond USD'
+      sequence:
+        type: string
+        label: 'Amount in that currency'
     network:
       type: string
       label: 'CAIP-2 network'
@@ -119,3 +131,6 @@ field.value.x402_price:
     amount:
       type: string
       label: 'Own price in USD'
+    amount_eur:
+      type: string
+      label: 'Own price in EUR'

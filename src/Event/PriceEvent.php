@@ -60,28 +60,90 @@ final class PriceEvent extends Event {
    */
   private bool $settleFirst = FALSE;
 
+  /**
+   * The currencies a listener set with setPriceIn() or setPrice().
+   *
+   * @var array<string, true>
+   */
+  private array $explicit = [];
+
   public function __construct(
     public readonly FieldableEntityInterface $entity,
     public readonly X402PriceItem $item,
     public readonly string $viewMode,
     public readonly Request $request,
     public readonly AccountInterface $account,
-    private string $price,
+    string|array $price,
     private bool $free,
-  ) {}
+  ) {
+    // A string is the dollar price, as the event was built before
+    // multicurrency.
+    $this->prices = is_array($price) ? $price : [Networks::USD => $price];
+  }
 
   /**
-   * The price in dollars, e.g. "0.01".
+   * Every price, by currency.
+   *
+   * @var array<string, string>
+   */
+  private array $prices;
+
+  /**
+   * The price in dollars, e.g. "0.01"; empty when the field sells no dollars.
    */
   public function price(): string {
-    return $this->price;
+    return $this->prices[Networks::USD] ?? '';
+  }
+
+  /**
+   * Every price, by currency: the field's, as the listeners left them.
+   *
+   * @return array<string, string>
+   *   Currency (USD, EUR) => amount in that currency, e.g. "0.92".
+   */
+  public function prices(): array {
+    return $this->prices;
   }
 
   /**
    * Charges this price in dollars, e.g. "0.01", even if it was free.
+   *
+   * Once a listener names prices, only the currencies named in this event
+   * stay on sale: the prices in other currencies the field had are withdrawn
+   * unless a listener set them with setPriceIn(). A discount in dollars must
+   * not leave the old price in euros on sale.
+   *
+   * @throws \InvalidArgumentException
+   *   An empty, malformed or zero price: a bug of the listener, never a free
+   *   sale (makeFree() says free).
    */
   public function setPrice(string $usd): void {
-    $this->price = $usd;
+    $this->setPriceIn(Networks::USD, $usd);
+  }
+
+  /**
+   * Charges this price in a currency, e.g. EUR "0.92", even if it was free.
+   *
+   * Nothing is converted: the buyer pays this amount in that currency's token.
+   * A currency the network does not take is left out of the 402 when it is
+   * built. The same rule as setPrice(): once a listener names prices, only
+   * the currencies named in this event stay on sale.
+   *
+   * @throws \InvalidArgumentException
+   *   A currency Networks does not list, or an empty, malformed or zero
+   *   amount (never a free sale: makeFree() says free).
+   */
+  public function setPriceIn(string $currency, string $amount): void {
+    if (!in_array($currency, Networks::CURRENCIES, TRUE)) {
+      throw new \InvalidArgumentException("Unknown currency $currency.");
+    }
+    // Strict: at most the token's 6 decimals, above zero.
+    Networks::atomic($amount, 6);
+    $this->prices = array_intersect_key($this->prices, $this->explicit);
+    $this->prices[$currency] = $amount;
+    $this->explicit[$currency] = TRUE;
+    // In the order of Networks::CURRENCIES: the first one is the main offer.
+    $this->prices = array_replace(array_intersect_key(array_flip(Networks::CURRENCIES), $this->prices), $this->prices);
     $this->free = FALSE;
   }
 

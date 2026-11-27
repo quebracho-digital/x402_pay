@@ -6,8 +6,11 @@ namespace Drupal\x402_pay;
 
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Database\Connection;
+use Drupal\Core\Database\Query\SelectInterface;
 use Drupal\Core\State\StateInterface;
+use Drupal\x402_pay\Event\ReconcileEvent;
 use GuzzleHttp\Psr7\HttpFactory;
+use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Http\Client\ClientInterface;
 use Psr\Log\LoggerInterface;
 use Quebracho\X402\Field;
@@ -25,7 +28,9 @@ use Quebracho\X402\Settlement;
  * transfer on chain: the payTo and the amount the log says.
  *
  * EVM only. RPC nodes stop indexing old transactions (about two weeks on
- * Arc's), so only recent rows are checked.
+ * Arc's), so only recent rows are checked. The weekly check goes in batches
+ * (BATCH rows a cron run), and the week is marked done only when it has
+ * reached its end.
  */
 class Reconciler {
 
@@ -62,6 +67,51 @@ class Reconciler {
   private const WEEK = 604800;
 
   /**
+   * How many settled sales one cron run checks, at most.
+   */
+  public const BATCH = 200;
+
+  /**
+   * Where the weekly check stopped: the id of the last row it checked.
+   */
+  private const CURSOR = 'x402_pay.reconcile_cursor';
+
+  /**
+   * Where the rows that did not answer are counted, by id.
+   */
+  private const SILENT = 'x402_pay.reconcile_silent';
+
+  /**
+   * How many runs in a row a settled sale may be silent before it is skipped.
+   *
+   * The week must not stall on one row the node never answers for.
+   */
+  public const SILENT_RUNS = 3;
+
+  /**
+   * The error of a failed sale that sent nothing and can no longer be paid.
+   *
+   * Its authorization can no longer be spent: no money moved, none will.
+   */
+  public const EXPIRED = 'expired: nothing sent, authorization lapsed';
+
+  /**
+   * The error of a failed sale nobody can prove unpaid.
+   *
+   * It has no nonce or payer to ask the token about, and a day has passed:
+   * the facilitator may have settled it. Not closed as expired: it leaves the
+   * automatic queue and waits for a person.
+   */
+  public const UNVERIFIABLE = 'unverifiable: no nonce to ask the chain, check by hand';
+
+  /**
+   * How long a sale that sent nothing waits to be closed.
+   *
+   * For rows whose deadline the log does not know.
+   */
+  private const LAPSE = 86400;
+
+  /**
    * The error a settled sale gets when the buyer did not get the body.
    */
   public const REFUND = 'delivery failed after settling: refund';
@@ -85,18 +135,43 @@ class Reconciler {
     private readonly TimeInterface $time,
     private readonly StateInterface $state,
     private readonly LoggerInterface $logger,
+    private readonly ?EventDispatcherInterface $eventDispatcher = NULL,
   ) {}
 
   /**
    * Settles pending rows; checks the settled ones when a week has passed.
+   *
+   * One batch of the settled sales a run, from where the last stopped. The
+   * week is marked done only when the check reached the end of the sales: a
+   * run that died, or a node that did not answer, leaves it to do.
    */
   public function cron(): void {
     $this->pending();
     $now = $this->time->getRequestTime();
-    if ($now - (int) $this->state->get('x402_pay.reconciled', 0) >= self::WEEK) {
+    if ($now - (int) $this->state->get('x402_pay.reconciled', 0) >= self::WEEK && $this->batch(8)) {
       $this->state->set('x402_pay.reconciled', $now);
-      $this->settled(8);
+      $this->state->delete(self::CURSOR);
+      $this->state->delete(self::SILENT);
     }
+  }
+
+  /**
+   * Checks the next batch of settled sales of the last days.
+   *
+   * @return bool
+   *   Whether the check reached the end of the sales.
+   */
+  private function batch(int $days): bool {
+    $cursor = (int) $this->state->get(self::CURSOR, 0);
+    $rows = $this->settledRows($days)->condition('id', $cursor, '>')->orderBy('id')->range(0, self::BATCH)->execute()->fetchAll();
+    if (!$rows) {
+      return TRUE;
+    }
+    [$checked, $complete] = $this->check($rows, $this->cited($days), TRUE);
+    if ($checked) {
+      $this->state->set(self::CURSOR, end($checked)['id']);
+    }
+    return $complete && count($rows) < self::BATCH;
   }
 
   /**
@@ -114,7 +189,7 @@ class Reconciler {
    */
   public function pending(): array {
     $rows = $this->database->select('x402_pay_log', 'l')
-      ->fields('l', ['id', 'created', 'network', 'transaction', 'payer', 'nonce', 'valid_before', 'error'])
+      ->fields('l')
       ->condition('status', 'failed')
       ->condition('error', [...Settlement::MAY_HAVE_MOVED, 'transaction_reverted', self::DROPPED], 'IN')
       ->condition('network', 'eip155:%', 'LIKE')
@@ -124,10 +199,6 @@ class Reconciler {
     foreach ($rows as $row) {
       $transaction = (string) $row->transaction;
       $context = ['@id' => $row->id, '@tx' => $transaction];
-      if ($transaction === '' && !$row->nonce) {
-        // Nothing to ask the chain about.
-        continue;
-      }
       try {
         $receipt = $transaction === '' ? NULL : $this->receipt($row->network, $transaction);
         $spent = ($receipt['status'] ?? NULL) === '0x1' ? FALSE : $this->spent($row);
@@ -146,7 +217,17 @@ class Reconciler {
         // Anyone holding the signed payload can still submit it: no verdict.
         $row->valid_before && $this->time->getRequestTime() <= (int) $row->valid_before => ['pending', []],
         is_array($receipt) => ['reverted', ['error' => 'transaction_reverted']],
-        $transaction === '' => ['pending', []],
+        // Nothing was sent, and the authorization can no longer be spent
+        // (its deadline passed; or the log has none, and a day is longer
+        // than any offer allows): no money moved, none will.
+        // Its deadline passed (the log knows it): expired. Without one, and
+        // with no nonce or payer to ask the token, nothing proves it unpaid.
+        $transaction === '' && $row->valid_before => ['expired', ['error' => self::EXPIRED]],
+        $transaction === '' => $this->time->getRequestTime() - $row->created > self::LAPSE
+          ? (Field::is(Field::BYTES32, $row->nonce) && Field::is(Field::ADDRESS, $row->payer)
+            ? ['expired', ['error' => self::EXPIRED]]
+            : ['unverifiable', ['error' => self::UNVERIFIABLE]])
+          : ['pending', []],
         $this->time->getRequestTime() - $row->created > self::DROPPED_AFTER => ['dropped', ['error' => self::DROPPED]],
         default => ['pending', []],
       };
@@ -157,6 +238,7 @@ class Reconciler {
           '@was' => $row->error,
           '@outcome' => $outcome,
         ]);
+        $this->announce(new ReconcileEvent((int) $row->id, $outcome, $fields + (array) $row, (array) $row));
       }
       $done[] = ['id' => (int) $row->id, 'transaction' => $transaction, 'outcome' => $outcome];
     }
@@ -179,20 +261,65 @@ class Reconciler {
    *   One row per sale checked; problem NULL when the chain agrees.
    */
   public function settled(int $days): array {
-    $rows = $this->database->select('x402_pay_log', 'l')
-      ->fields('l', ['id', 'network', 'transaction', 'pay_to', 'amount', 'payer', 'nonce'])
+    return $this->check($this->settledRows($days)->execute()->fetchAll(), $this->cited($days), FALSE)[0];
+  }
+
+  /**
+   * The query of the settled sales of the last days that name a transaction.
+   */
+  private function settledRows(int $days): SelectInterface {
+    return $this->database->select('x402_pay_log', 'l')
+      ->fields('l', ['id', 'network', 'transaction', 'pay_to', 'amount', 'asset', 'payer', 'nonce'])
       ->condition('status', 'settled')
       ->isNotNull('transaction')
+      ->condition('transaction', '', '<>')
       ->condition('network', 'eip155:%', 'LIKE')
-      ->condition('created', $this->time->getRequestTime() - $days * 86400, '>=')
-      ->execute()->fetchAll();
+      ->condition('created', $this->time->getRequestTime() - $days * 86400, '>=');
+  }
+
+  /**
+   * How many sales of the last days cite each transaction.
+   *
+   * Over all of them, not the batch at hand: two sales that cite one
+   * transaction may fall in different batches.
+   *
+   * @return array<string, int>
+   *   Network and lower-case hash => sales.
+   */
+  private function cited(int $days): array {
     $cited = [];
-    foreach ($rows as $row) {
+    $query = $this->database->select('x402_pay_log', 'l')
+      ->fields('l', ['network', 'transaction'])
+      ->condition('status', 'settled')
+      ->condition('transaction', '', '<>')
+      ->condition('network', 'eip155:%', 'LIKE')
+      ->condition('created', $this->time->getRequestTime() - $days * 86400, '>=');
+    foreach ($query->execute() as $row) {
       $key = $row->network . strtolower($row->transaction);
       $cited[$key] = ($cited[$key] ?? 0) + 1;
     }
+    return $cited;
+  }
+
+  /**
+   * Asks the chain about each sale of the rows.
+   *
+   * @param list<object> $rows
+   *   The settled sales to check.
+   * @param array<string, int> $cited
+   *   Sales citing each transaction (cited()).
+   * @param bool $stopOnSilence
+   *   Stop at the first row the node did not answer for: the run is not
+   *   complete, and the next one starts there.
+   *
+   * @return array{0: list<array{id: int, transaction: string, problem: ?string}>, 1: bool}
+   *   The sales checked, and whether the node answered for all of them.
+   */
+  private function check(array $rows, array $cited, bool $stopOnSilence): array {
     $checked = [];
+    $complete = TRUE;
     foreach ($rows as $row) {
+      $silent = FALSE;
       try {
         $receipt = $this->receipt($row->network, $row->transaction);
         $problem = match (TRUE) {
@@ -202,8 +329,16 @@ class Reconciler {
           default => $this->pays($receipt, $row),
         };
       }
-      catch (\Throwable $e) {
+      catch (\RuntimeException $e) {
+        // The node did not answer, or answered with an error: worth asking
+        // again next run (SILENT_RUNS times at most).
         $problem = 'no answer from the chain: ' . $e->getMessage();
+        $silent = TRUE;
+      }
+      catch (\Throwable $e) {
+        // Fails the same way every run (a network the library does not know, a
+        // malformed row): a problem for a person, never a stall.
+        $problem = 'cannot be checked: ' . $e->getMessage();
       }
       if ($problem !== NULL) {
         $this->logger->error('Payment @id (@tx) logged settled: @problem.', [
@@ -212,9 +347,40 @@ class Reconciler {
           '@problem' => $problem,
         ]);
       }
+      if ($silent && $stopOnSilence) {
+        $silence = (array) $this->state->get(self::SILENT, []);
+        $silence[$row->id] = ($silence[$row->id] ?? 0) + 1;
+        $this->state->set(self::SILENT, $silence);
+        if ($silence[$row->id] < self::SILENT_RUNS) {
+          return [$checked, FALSE];
+        }
+        // Silent run after run: skipped, said, and the week goes on.
+        $this->logger->error('Payment @id (@tx) did not answer in @runs runs: skipped, check by hand.', [
+          '@id' => $row->id,
+          '@tx' => $row->transaction,
+          '@runs' => self::SILENT_RUNS,
+        ]);
+        $silent = FALSE;
+      }
+      $complete = $complete && !$silent;
       $checked[] = ['id' => (int) $row->id, 'transaction' => $row->transaction, 'problem' => $problem];
     }
-    return $checked;
+    return [$checked, $complete];
+  }
+
+  /**
+   * Tells whoever listens that a row changed; their failure stops nothing.
+   */
+  private function announce(ReconcileEvent $event): void {
+    try {
+      $this->eventDispatcher?->dispatch($event);
+    }
+    catch (\Throwable $e) {
+      $this->logger->error('A listener of the reconciliation of payment @id failed: @message', [
+        '@id' => $event->id,
+        '@message' => $e->getMessage(),
+      ]);
+    }
   }
 
   /**
@@ -247,7 +413,7 @@ class Reconciler {
     $network = Networks::get($row->network);
     $rpc = new Rpc($this->httpClient, $this->psr17, $this->psr17, $network['rpc']);
     $data = self::AUTHORIZATION_STATE . str_pad(strtolower(substr($row->payer, 2)), 64, '0', STR_PAD_LEFT) . substr($row->nonce, 2);
-    $answer = $rpc('eth_call', [['to' => $network['asset'], 'data' => $data], 'latest']);
+    $answer = $rpc('eth_call', [['to' => $row->asset ?: $network['asset'], 'data' => $data], 'latest']);
     if (!is_string($answer) || !preg_match('/\A0x[0-9a-fA-F]+\z/', $answer)) {
       throw new \RuntimeException('authorizationState answered ' . json_encode($answer));
     }
@@ -264,7 +430,8 @@ class Reconciler {
    * for an authorization that was signed.
    */
   private function pays(array $receipt, object $row): ?string {
-    $asset = strtolower(Networks::get($row->network)['asset']);
+    // The token the sale was paid in; old rows: the network's own.
+    $asset = strtolower($row->asset ?: Networks::get($row->network)['asset']);
     $pad = fn(string $address): string => '0x' . str_pad(strtolower(substr($address, 2)), 64, '0', STR_PAD_LEFT);
     $legacy = $row->nonce === NULL || $row->nonce === '';
     if (!$legacy && !Field::is(Field::ADDRESS, $row->payer)) {

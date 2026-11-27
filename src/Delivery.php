@@ -54,7 +54,19 @@ class Delivery {
     if (!$entity->access('view')) {
       return new JsonResponse(['error' => 'Not for sale to you'], 403);
     }
-    $event = $this->quote($request, $entity, $item);
+    try {
+      $event = $this->quote($request, $entity, $item);
+    }
+    catch (\InvalidArgumentException $e) {
+      // A listener asked for something the sale cannot do (a currency, a
+      // network that does not exist): its mistake, not a reason to crash.
+      $this->logger->error('Price event for @type @id: @message', [
+        '@type' => $entity->getEntityTypeId(),
+        '@id' => $entity->id(),
+        '@message' => $e->getMessage(),
+      ]);
+      return new JsonResponse(['error' => 'Price unavailable'], 500);
+    }
     if ($event->isDenied()) {
       return new JsonResponse(['error' => 'Not for sale to you'], 403);
     }
@@ -65,7 +77,7 @@ class Delivery {
     try {
       // The event's seller, or its address alone; else the field's.
       $seller = $event->payTo() !== NULL ? $event->seller() : $item->seller();
-      $requirements = $this->requirements($event, $item);
+      $requirements = $this->offers($event, $item);
     }
     catch (\RuntimeException | \InvalidArgumentException $e) {
       $this->logger->error('Cannot sell @type @id: @message', [
@@ -101,24 +113,52 @@ class Delivery {
    */
   public function quote(Request $request, FieldableEntityInterface $entity, X402PriceItem $item): PriceEvent {
     return $this->eventDispatcher->dispatch(new PriceEvent(
-      $entity, $item, $item->viewMode(), $request, $this->currentUser, $item->price(),
+      $entity, $item, $item->viewMode(), $request, $this->currentUser, $item->prices(),
       $this->currentUser->hasPermission('access x402 content free'),
     ));
   }
 
   /**
-   * The PaymentRequirements of a quote.
+   * The PaymentRequirements of a quote: one offer per currency it prices.
+   *
+   * The sale (the 402) and the catalogue both list these. A currency the
+   * network does not take is left out, e.g. when a price event moves the sale
+   * to a network without euros.
+   *
+   * @return list<array>
+   *   The offers, the first being the main one.
+   *
+   * @throws \RuntimeException|\InvalidArgumentException
+   *   No usable seller, a price the network cannot charge, or none of the
+   *   quote's currencies is one the network takes.
+   */
+  public function offers(PriceEvent $quote, X402PriceItem $item): array {
+    $network = $quote->network() ?? (string) $item->getFieldDefinition()->getSetting('network');
+    $taken = Networks::currencies($network);
+    $payTo = $quote->payTo() ?? $item->payTo();
+    $offers = [];
+    foreach ($quote->prices() as $currency => $amount) {
+      if (!in_array($currency, $taken, TRUE)) {
+        continue;
+      }
+      $offer = Networks::requirements($network, $amount, $payTo, $quote->timeout(), [], (string) $currency);
+      if ($quote->settlesFirst()) {
+        // Announced: a client must know its money moves before the delivery.
+        $offer['extra']['paymentFlow'] = 'upfront';
+      }
+      $offers[] = $offer;
+    }
+    return $offers ?: throw new \InvalidArgumentException("The quote prices nothing in a currency $network takes.");
+  }
+
+  /**
+   * The main PaymentRequirements of a quote: its first offer.
    *
    * @throws \RuntimeException|\InvalidArgumentException
    *   No usable seller, or a price the network cannot charge.
    */
   public function requirements(PriceEvent $quote, X402PriceItem $item): array {
-    $requirements = Networks::requirements($quote->network() ?? (string) $item->getFieldDefinition()->getSetting('network'), $quote->price(), $quote->payTo() ?? $item->payTo(), $quote->timeout());
-    if ($quote->settlesFirst()) {
-      // Announced: a client must know its money moves before the delivery.
-      $requirements['extra']['paymentFlow'] = 'upfront';
-    }
-    return $requirements;
+    return $this->offers($quote, $item)[0];
   }
 
   /**

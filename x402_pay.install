@@ -5,6 +5,8 @@
  * Install hooks for x402 Pay.
  */
 
+use Drupal\Core\Entity\Sql\SqlEntityStorageInterface;
+
 /**
  * Implements hook_schema().
  */
@@ -32,6 +34,11 @@ function x402_pay_schema(): array {
           'length' => 78,
           'not null' => TRUE,
           'description' => 'Atomic units, as the token counts them.',
+        ],
+        'asset' => [
+          'type' => 'varchar_ascii',
+          'length' => 64,
+          'description' => 'The token paid (its address or mint); empty on rows from before it was logged.',
         ],
         'pay_to' => $address + ['not null' => TRUE],
         'payer' => $address,
@@ -174,4 +181,69 @@ function x402_pay_update_10009(): void {
   if ($config->get('agent_home') === NULL) {
     $config->set('agent_home', ['path' => '', 'view_mode' => 'agent', 'catalog' => TRUE])->save();
   }
+}
+
+/**
+ * Adds the token paid to the payment log, for sales in more than one currency.
+ *
+ * Older rows stay empty: the reconciler reads the network's own token for them.
+ */
+function x402_pay_update_10010(): void {
+  $schema = \Drupal::database()->schema();
+  if (!$schema->fieldExists('x402_pay_log', 'asset')) {
+    $schema->addField('x402_pay_log', 'asset', x402_pay_schema()['x402_pay_log']['fields']['asset']);
+  }
+}
+
+/**
+ * Gives existing x402 price fields the currencies setting and the euro price.
+ *
+ * Fields keep selling as they did: dollars only, no extra prices. The own
+ * euro price of each entity (`amount_eur`) is a new column of every table
+ * that stores the field; empty until an editor sets one.
+ *
+ * In this order, so a failure halfway leaves a site the next run completes:
+ * 1. The database: the nullable column is added to the data and revision
+ *    table of every x402_price field storage that lacks it (a table or
+ *    column that is already there is left alone).
+ * 2. The stored schema data (key-value `entity.storage_schema.sql`): the
+ *    entity type's storage schema handler is told the field storage changed
+ *    (onFieldStorageDefinitionUpdate), so Drupal's record of the field's
+ *    tables and columns matches the database and the entity-definition status
+ *    report stays clean. Core rewrites it from the definition; it does not
+ *    touch the columns it was not asked to.
+ * 3. The config: the currencies and amounts defaults of each field.
+ */
+function x402_pay_update_10011(): void {
+  $manager = \Drupal::entityTypeManager();
+  $schema = \Drupal::database()->schema();
+  foreach ($manager->getStorage('field_storage_config')->loadByProperties(['type' => 'x402_price']) as $storage) {
+    $entityStorage = $manager->getStorage($storage->getTargetEntityTypeId());
+    if (!$entityStorage instanceof SqlEntityStorageInterface) {
+      continue;
+    }
+    $mapping = $entityStorage->getTableMapping();
+    $spec = $storage->getColumns()['amount_eur'];
+    // Nullable, like every column of a field a site already has data in.
+    $spec['not null'] = FALSE;
+    $column = $mapping->getFieldColumnName($storage, 'amount_eur');
+    foreach ($mapping->getAllFieldTableNames($storage->getName()) as $table) {
+      if ($schema->tableExists($table) && !$schema->fieldExists($table, $column)) {
+        $schema->addField($table, $column, $spec);
+      }
+    }
+    // Same definition twice: the columns are already in place, what is left
+    // is Drupal's stored schema data of the field.
+    $manager->getHandler($storage->getTargetEntityTypeId(), 'storage_schema')
+      ->onFieldStorageDefinitionUpdate($storage, $storage);
+  }
+  $defaults = ['currencies' => ['USD'], 'amounts' => []];
+  foreach (\Drupal::configFactory()->listAll('field.field.') as $name) {
+    $config = \Drupal::configFactory()->getEditable($name);
+    if ($config->get('field_type') === 'x402_price') {
+      $config->set('settings', ($config->get('settings') ?? []) + $defaults)->save();
+    }
+  }
+  $manager->clearCachedDefinitions();
+  \Drupal::service('entity_field.manager')->clearCachedFieldDefinitions();
 }

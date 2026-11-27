@@ -54,6 +54,27 @@ class PaymentGate {
   private const REFUSALS = 30;
 
   /**
+   * The refusal reasons that are not the buyer's doing.
+   *
+   * Every other refusal of a paying request counts toward the limit: a
+   * malformed payment, a signature, amount, recipient or time that does not
+   * match, and what only the facilitator knows (insufficient funds, a spent
+   * nonce) in whatever free text it says it. What fails on the facilitator's
+   * or the site's side must not lock the buyer out.
+   */
+  public const array NOT_BUYER_FAULTS = [
+    'unexpected_settle_error',
+    'unexpected_verify_error',
+    'invalid_settle_response',
+    Settlement::UNAVAILABLE,
+    'settlement_pending',
+    'ledger_unavailable',
+    'reference_unavailable',
+    'payments_paused',
+    Stop::REASON,
+  ];
+
+  /**
    * The window of the refused payments limit, in seconds.
    */
   private const WINDOW = 3600;
@@ -79,9 +100,10 @@ class PaymentGate {
    * @param \Symfony\Component\HttpFoundation\Request $request
    *   The buyer's request, with PAYMENT-SIGNATURE once it pays.
    * @param array $requirements
-   *   One x402 PaymentRequirements (scheme, network, amount, asset, payTo,
-   *   maxTimeoutSeconds, extra). Set by the caller, so price and payTo can
-   *   differ per listing.
+   *   The x402 PaymentRequirements the buyer may pick from: one (scheme,
+   *   network, amount, asset, payTo, maxTimeoutSeconds, extra), or a list of
+   *   them, e.g. one per currency, all on one network. Set by the caller, so
+   *   price and payTo can differ per listing.
    * @param array $resource
    *   url, description, mimeType; entity_type and entity_id, logged only.
    * @param \Quebracho\X402\Signer|null $seller
@@ -97,6 +119,12 @@ class PaymentGate {
     if ($this->stop?->engaged()) {
       return new JsonResponse(['error' => Stop::REASON], 503, ['Retry-After' => '300']);
     }
+    // One offer, as callers always passed it, or a list of them.
+    $offers = isset($requirements['network']) ? [$requirements] : array_values($requirements);
+    if (!$offers) {
+      throw new \InvalidArgumentException('The gate needs at least one offer to charge.');
+    }
+    $requirements = $offers[0];
     $paying = $request->headers->has(PaymentHeaders::SIGNATURE);
     $limit = (int) ($this->configFactory?->get('x402_pay.settings')->get('refused_payments') ?? self::REFUSALS);
     if ($paying && $this->flood && $limit > 0 && !$this->flood->isAllowed('x402_pay.refused_payment', $limit, self::WINDOW)) {
@@ -115,8 +143,11 @@ class PaymentGate {
       // On Solana the buyer builds the transaction around the fee payer of
       // the facilitator that sponsors it, so the 402 names it.
       if (str_starts_with($requirements['network'], 'solana:') && empty($requirements['extra']['feePayer'])) {
-        $requirements['extra']['feePayer'] = $this->facilitators->feePayer($requirements['network'])
+        $feePayer = $this->facilitators->feePayer($requirements['network'])
           ?? throw new FacilitatorException('it names no fee payer for ' . $requirements['network']);
+        foreach ($offers as $i => $offer) {
+          $offers[$i]['extra']['feePayer'] ??= $feePayer;
+        }
       }
       $facilitator = $this->facilitators->for($requirements['network'], $seller);
     }
@@ -231,7 +262,7 @@ class PaymentGate {
     $seller = $this->ofac ? $seller->ofac($this->ofac) : $seller;
     $seller = $this->stop ? $seller->stop($this->stop->library()) : $seller;
     $middleware = $seller->http(
-      fn() => [$requirements],
+      fn() => $offers,
       fn() => array_intersect_key($resource, array_flip(['url', 'description', 'mimeType'])),
     );
     $response = $this->foundationFactory->createResponse($middleware->process($this->psrFactory->createRequest($request), $inner));
@@ -240,13 +271,55 @@ class PaymentGate {
       // The facilitator, not the buyer, is the problem: 502, as before.
       $response = new JsonResponse(['error' => 'Payment facilitator unavailable: ' . $run->unavailable], 502);
     }
-    if ($paying && in_array($response->getStatusCode(), [400, 402], TRUE)) {
+    if ($paying && $this->buyerRefused($response)) {
       $this->flood?->register('x402_pay.refused_payment', self::WINDOW);
     }
-    $this->recordRun($request, $requirements, $resource, $run);
+    $this->recordRun($request, $this->offerPaid($request, $offers), $resource, $run);
     $steps = array_map(fn($step, $ms) => "x402-$step;dur=$ms", array_keys($timings), $timings);
     $response->headers->set('Server-Timing', implode(', ', $steps));
     return $response;
+  }
+
+  /**
+   * Whether the response refuses the payment for a reason that is the buyer's.
+   *
+   * A 400 is a payment that could not even be read; a 402 says why in its
+   * `error`, in the body and in the PAYMENT-REQUIRED header: any reason that
+   * NOT_BUYER_FAULTS does not name counts.
+   */
+  private function buyerRefused(Response $response): bool {
+    $status = $response->getStatusCode();
+    if ($status === 400) {
+      return TRUE;
+    }
+    if ($status !== 402) {
+      return FALSE;
+    }
+    $error = json_decode((string) $response->getContent(), TRUE)['error'] ?? NULL;
+    if (!is_string($error) && $response->headers->has(PaymentHeaders::REQUIRED)) {
+      try {
+        $error = PaymentHeaders::decode((string) $response->headers->get(PaymentHeaders::REQUIRED))['error'] ?? NULL;
+      }
+      catch (\Throwable) {
+        $error = NULL;
+      }
+    }
+    return !is_string($error) || !in_array($error, self::NOT_BUYER_FAULTS, TRUE);
+  }
+
+  /**
+   * The offer the payment took, among the ones made: the first when none.
+   *
+   * The library matches it the same way, so the log says what was charged.
+   */
+  private function offerPaid(Request $request, array $offers): array {
+    try {
+      $payment = PaymentHeaders::decode((string) $request->headers->get(PaymentHeaders::SIGNATURE));
+    }
+    catch (\Throwable) {
+      return $offers[0];
+    }
+    return Settlement::offer($offers, $payment['accepted'] ?? NULL) ?? $offers[0];
   }
 
   /**
@@ -265,6 +338,7 @@ class PaymentGate {
       'resource' => $resource['url'],
       'network' => $requirements['network'],
       'amount' => $requirements['amount'],
+      'asset' => $requirements['asset'] ?? NULL,
       'pay_to' => $requirements['payTo'],
       // Whoever signed, not whoever the facilitator says: the library has
       // checked the signature, and the reconciler checks the chain against it.

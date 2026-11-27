@@ -26,9 +26,9 @@ class PaymentLog {
    * Records one sale attempt.
    *
    * @param array $entry
-   *   Keys: resource, network, amount, pay_to, payer, status, transaction,
-   *   handler_status, error; nonce, the authorization's; entity_type and
-   *   entity_id, what was sold.
+   *   Keys: resource, network, amount, asset (the token), pay_to, payer,
+   *   status, transaction, handler_status, error; nonce, the
+   *   authorization's; entity_type and entity_id, what was sold.
    */
   public function record(array $entry): void {
     try {
@@ -59,6 +59,7 @@ class PaymentLog {
       'resource' => mb_substr($entry['resource'], 0, 2048),
       'network' => $entry['network'],
       'amount' => $entry['amount'],
+      'asset' => $entry['asset'] ?? NULL,
       'pay_to' => $entry['pay_to'],
       'payer' => $entry['payer'],
       'status' => $entry['status'],

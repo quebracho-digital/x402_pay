@@ -75,7 +75,7 @@ services:
     arguments: ['@x402_pay.gate', '@renderer', '@event_dispatcher', '@current_user', '@logger.channel.x402_pay']
   x402_pay.catalog:
     class: Drupal\x402_pay\Catalog
-    arguments: ['@entity_type.manager', '@entity_field.manager', '@entity.repository', '@x402_pay.delivery']
+    arguments: ['@entity_type.manager', '@entity_field.manager', '@entity.repository', '@x402_pay.delivery', '@logger.channel.x402_pay']
   Drupal\x402_pay\Catalog: '@x402_pay.catalog'
   x402_pay.agent_home:
     class: Drupal\x402_pay\AgentHome
@@ -120,6 +120,7 @@ services:
     arguments:
       $httpClient: '@http_client'
       $logger: '@logger.channel.x402_pay'
+      $eventDispatcher: '@event_dispatcher'
   Drupal\x402_pay\Reconciler: '@x402_pay.reconciler'
   Drupal\x402_pay\ClaimStore: '@x402_pay.claims'
   GuzzleHttp\Psr7\HttpFactory: '@x402_pay.psr17'

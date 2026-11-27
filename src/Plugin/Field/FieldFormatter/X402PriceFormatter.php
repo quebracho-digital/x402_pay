@@ -11,7 +11,7 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Quebracho\X402\Networks;
 
 /**
- * The price agents pay, e.g. "USD 0.01 · Arc testnet (USDC)".
+ * The prices agents pay, e.g. "USD 1.00 · EUR 0.92 · Arc (USDC)".
  */
 #[FieldFormatter(
   id: 'x402_price_default',
@@ -28,7 +28,11 @@ class X402PriceFormatter extends FormatterBase {
     foreach ($items as $delta => $item) {
       if ($item->isPayable()) {
         $network = Networks::all()[$this->getFieldSetting('network')]['label'] ?? $this->getFieldSetting('network');
-        $elements[$delta] = ['#plain_text' => "USD {$item->price()} · $network"];
+        $prices = [];
+        foreach ($item->prices() as $currency => $amount) {
+          $prices[] = "$currency $amount";
+        }
+        $elements[$delta] = ['#plain_text' => implode(' · ', [...$prices, $network])];
       }
     }
     return $elements;

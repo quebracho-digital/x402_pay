@@ -32,11 +32,12 @@ use Quebracho\X402\Signer;
  *
  * @property bool|null $enabled
  * @property string|null $amount
+ * @property string|null $amount_eur
  */
 #[FieldType(
   id: 'x402_price',
   label: new TranslatableMarkup('x402 price'),
-  description: new TranslatableMarkup('Sells the entity to AI agents over x402, in USDC.'),
+  description: new TranslatableMarkup('Sells the entity to AI agents over x402, in USDC or EURC.'),
   default_widget: 'x402_price_default',
   default_formatter: 'x402_price_default',
   cardinality: 1,
@@ -50,6 +51,10 @@ class X402PriceItem extends FieldItemBase {
     return [
       'enabled' => TRUE,
       'amount' => '0.01',
+      // The currencies the field takes, and the price in each beyond USD's
+      // `amount`. No exchange rate: a euro price is paid in EURC.
+      'currencies' => [Networks::USD],
+      'amounts' => [],
       'network' => 'eip155:5042002',
       'key_id' => '',
       'pay_to' => '',
@@ -66,6 +71,8 @@ class X402PriceItem extends FieldItemBase {
     return [
       'enabled' => DataDefinition::create('boolean')->setLabel(new TranslatableMarkup('Charge for this')),
       'amount' => DataDefinition::create('string')->setLabel(new TranslatableMarkup('Own price in USD'))
+        ->addConstraint('Regex', ['pattern' => '/^\d+(\.\d{1,6})?$/']),
+      'amount_eur' => DataDefinition::create('string')->setLabel(new TranslatableMarkup('Own price in EUR'))
         ->addConstraint('Regex', ['pattern' => '/^\d+(\.\d{1,6})?$/']),
     ];
   }
@@ -85,6 +92,7 @@ class X402PriceItem extends FieldItemBase {
       'columns' => [
         'enabled' => ['type' => 'int', 'size' => 'tiny'],
         'amount' => ['type' => 'varchar_ascii', 'length' => 32],
+        'amount_eur' => ['type' => 'varchar_ascii', 'length' => 32],
       ],
     ];
   }
@@ -93,7 +101,7 @@ class X402PriceItem extends FieldItemBase {
    * {@inheritdoc}
    */
   public function isEmpty(): bool {
-    return $this->enabled === NULL && ($this->amount ?? '') === '';
+    return $this->enabled === NULL && ($this->amount ?? '') === '' && ($this->amount_eur ?? '') === '';
   }
 
   /**
@@ -187,6 +195,32 @@ class X402PriceItem extends FieldItemBase {
   }
 
   /**
+   * Every price the field sells at, by currency, in the order of the offers.
+   *
+   * The entity's own price in a currency wins when allowed and set, else the
+   * field's. A ticked currency without an amount is not sold.
+   *
+   * @return array<string, string>
+   *   Currency => amount, e.g. ['USD' => '1.00', 'EUR' => '0.92'].
+   */
+  public function prices(): array {
+    $ticked = (array) $this->getSetting('currencies');
+    $amounts = (array) $this->getSetting('amounts');
+    $prices = [];
+    foreach (Networks::CURRENCIES as $currency) {
+      if (!in_array($currency, $ticked, TRUE)) {
+        continue;
+      }
+      $own = $this->getSetting('allow_override') ? (string) ($currency === Networks::USD ? $this->amount : $this->amount_eur) : '';
+      $field = (string) ($currency === Networks::USD ? $this->getSetting('amount') : ($amounts[$currency] ?? ''));
+      if (($own !== '' ? $own : $field) !== '') {
+        $prices[$currency] = $own !== '' ? $own : $field;
+      }
+    }
+    return $prices;
+  }
+
+  /**
    * The seller's key, from the Key module.
    *
    * NULL when the field sells to an address alone.
@@ -239,13 +273,79 @@ class X402PriceItem extends FieldItemBase {
   }
 
   /**
-   * What the buyer must pay, as one x402 PaymentRequirements.
+   * What the buyer may pay, as x402 PaymentRequirements: one per currency.
+   *
+   * @param array<string, string>|null $prices
+   *   Currency => amount to charge, e.g. after the price event; the field's
+   *   prices() when NULL. A currency the network does not take is left out.
+   *
+   * @return list<array>
+   *   The offers, in the order of the prices.
+   *
+   * @throws \RuntimeException|\InvalidArgumentException
+   *   No usable seller, or a price the token cannot charge.
+   */
+  public function offers(?array $prices = NULL): array {
+    $network = (string) $this->getSetting('network');
+    $taken = Networks::currencies($network);
+    $payTo = $this->payTo();
+    $offers = [];
+    foreach ($prices ?? $this->prices() as $currency => $amount) {
+      if (in_array($currency, $taken, TRUE)) {
+        $offers[] = Networks::requirements($network, (string) $amount, $payTo, Networks::TIMEOUT, [], (string) $currency);
+      }
+    }
+    return $offers ?: throw new \InvalidArgumentException("The field sells in no currency $network takes.");
+  }
+
+  /**
+   * What the buyer must pay, as one x402 PaymentRequirements: the first offer.
    *
    * @param string|null $usd
-   *   The price to charge, e.g. after the price event; the field's when NULL.
+   *   The price in dollars to charge, e.g. after the price event; the field's
+   *   first offer when NULL.
    */
   public function requirements(?string $usd = NULL): array {
-    return Networks::requirements((string) $this->getSetting('network'), $usd ?? $this->price(), $this->payTo());
+    return $usd === NULL
+      ? $this->offers()[0]
+      : Networks::requirements((string) $this->getSetting('network'), $usd, $this->payTo());
+  }
+
+  /**
+   * Why the currency settings of a field cannot sell, if they cannot.
+   *
+   * @param array $settings
+   *   The field's settings: network, amount, currencies and amounts.
+   *
+   * @return list<string|\Drupal\Core\StringTranslation\TranslatableMarkup>
+   *   One message per problem; empty when the settings can sell.
+   */
+  public static function currencyErrors(array $settings): array {
+    $errors = [];
+    $ticked = array_values((array) ($settings['currencies'] ?? []));
+    if (!$ticked) {
+      return [t('Choose at least one currency.')];
+    }
+    $network = (string) ($settings['network'] ?? '');
+    $taken = Networks::has($network) ? Networks::currencies($network) : [];
+    foreach ($ticked as $currency) {
+      if (!in_array($currency, Networks::CURRENCIES, TRUE)) {
+        $errors[] = t('Unknown currency %currency.', ['%currency' => $currency]);
+        continue;
+      }
+      if (!in_array($currency, $taken, TRUE)) {
+        $errors[] = t('%network does not take %currency.', ['%network' => $network, '%currency' => $currency]);
+        continue;
+      }
+      $amount = trim((string) ($currency === Networks::USD ? ($settings['amount'] ?? '') : ($settings['amounts'][$currency] ?? '')));
+      try {
+        Networks::atomic($amount, Networks::token($network, $currency)['decimals']);
+      }
+      catch (\InvalidArgumentException) {
+        $errors[] = t('A price in %currency above zero, with a dot and at most 6 decimals.', ['%currency' => $currency]);
+      }
+    }
+    return $errors;
   }
 
   /**
@@ -259,13 +359,29 @@ class X402PriceItem extends FieldItemBase {
         '#description' => $this->t('Off: every entity is free, whatever its own setting.'),
         '#default_value' => $this->getSetting('enabled'),
       ],
+      'currencies' => [
+        '#type' => 'checkboxes',
+        '#title' => $this->t('Currencies'),
+        '#description' => $this->t('One offer per currency, each at its own price: no exchange rate. Euros are paid in EURC, where the network has it (Arc).'),
+        '#options' => ['USD' => $this->t('USD (USDC)'), 'EUR' => $this->t('EUR (EURC)')],
+        '#default_value' => (array) $this->getSetting('currencies'),
+        '#element_validate' => [[static::class, 'validateCurrencies']],
+      ],
       'amount' => [
         '#type' => 'textfield',
         '#title' => $this->t('Price in USD'),
         '#default_value' => $this->getSetting('amount'),
         '#size' => 12,
-        '#required' => TRUE,
-        '#element_validate' => [[static::class, 'validateAmount']],
+        '#states' => ['visible' => [':input[name="settings[currencies][USD]"]' => ['checked' => TRUE]]],
+      ],
+      'amounts' => [
+        'EUR' => [
+          '#type' => 'textfield',
+          '#title' => $this->t('Price in EUR'),
+          '#default_value' => $this->getSetting('amounts')['EUR'] ?? '',
+          '#size' => 12,
+          '#states' => ['visible' => [':input[name="settings[currencies][EUR]"]' => ['checked' => TRUE]]],
+        ],
       ],
       'network' => [
         '#type' => 'select',
@@ -316,17 +432,21 @@ class X402PriceItem extends FieldItemBase {
   }
 
   /**
-   * Form validation: a price the network can charge exactly.
+   * Form validation: the ticked currencies, each with a price it takes.
+   *
+   * Also stores them as a plain list, and the prices of the ticked currencies
+   * only.
    */
-  public static function validateAmount(array $element, FormStateInterface $form_state): void {
-    $networks = Networks::all();
-    $network = $networks[$form_state->getValue(['settings', 'network'])] ?? reset($networks);
-    try {
-      Networks::atomic(trim((string) $element['#value']), $network['decimals']);
+  public static function validateCurrencies(array $element, FormStateInterface $form_state): void {
+    $ticked = array_values(array_filter((array) $element['#value']));
+    $settings = (array) $form_state->getValue('settings');
+    $settings['currencies'] = $ticked;
+    foreach (static::currencyErrors($settings) as $error) {
+      $form_state->setError($element, $error);
     }
-    catch (\InvalidArgumentException) {
-      $form_state->setError($element, t('A price above zero, with a dot and at most @n decimals.', ['@n' => $network['decimals']]));
-    }
+    $form_state->setValueForElement($element, $ticked);
+    $amounts = array_intersect_key(array_map('trim', array_map('strval', (array) ($settings['amounts'] ?? []))), array_flip($ticked));
+    $form_state->setValue(['settings', 'amounts'], array_filter($amounts, fn(string $amount) => $amount !== ''));
   }
 
   /**

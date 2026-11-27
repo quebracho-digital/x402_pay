@@ -27,7 +27,7 @@ class X402PriceWidget extends WidgetBase {
     $element += ['#type' => 'fieldset'];
     $element['enabled'] = [
       '#type' => 'checkbox',
-      '#title' => $this->t('Charge AI agents for this (USD @price by default)', ['@price' => $this->getFieldSetting('amount')]),
+      '#title' => $this->t('Charge AI agents for this (@prices by default)', ['@prices' => $this->defaultPrices()]),
       // New entities are charged: the field exists to sell them.
       '#default_value' => $items[$delta]->enabled ?? TRUE,
     ];
@@ -35,12 +35,33 @@ class X402PriceWidget extends WidgetBase {
       $element['amount'] = [
         '#type' => 'textfield',
         '#title' => $this->t('Own price in USD'),
-        '#description' => $this->t('Empty: the default price.'),
+        '#description' => $this->t('Empty: the default price in dollars.'),
         '#default_value' => $items[$delta]->amount,
         '#size' => 12,
       ];
     }
+    if ($this->getFieldSetting('allow_override') && in_array('EUR', (array) $this->getFieldSetting('currencies'), TRUE)) {
+      $element['amount_eur'] = [
+        '#type' => 'textfield',
+        '#title' => $this->t('Own price in EUR'),
+        '#description' => $this->t('Empty: the default price in euros.'),
+        '#default_value' => $items[$delta]->amount_eur,
+        '#size' => 12,
+      ];
+    }
     return $element;
+  }
+
+  /**
+   * The field's own prices, as "USD 1.00 · EUR 0.92".
+   */
+  private function defaultPrices(): string {
+    $amounts = ['USD' => (string) $this->getFieldSetting('amount')] + (array) $this->getFieldSetting('amounts');
+    $prices = [];
+    foreach ((array) $this->getFieldSetting('currencies') as $currency) {
+      $prices[] = $currency . ' ' . ($amounts[$currency] ?? '');
+    }
+    return implode(' · ', $prices);
   }
 
 }

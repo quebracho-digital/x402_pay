@@ -256,6 +256,7 @@ class X402PayHooks {
           'field' => ['id' => 'x402_amount'],
           'sort' => ['id' => 'standard'],
         ],
+        'asset' => $string($this->t('Token'), $this->t('The token paid: its address, e.g. USDC or EURC.')),
         'pay_to' => $string($this->t('Paid to'), $this->t("The seller's address.")),
         'payer' => $string($this->t('Payer'), $this->t("The buyer's address.")),
         'status' => $string($this->t('Status'), $this->t('settled, not_settled or failed.')),

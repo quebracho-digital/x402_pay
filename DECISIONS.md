@@ -26,6 +26,45 @@
 6. **Written down.** Each decision below says what was rejected and when to
    revisit it. Scope and releases are the maintainer's call.
 
+## 2026-11-27 (unreleased)
+
+### Four known limits, fixed; and one price per currency
+
+The four limits of 2026-11-08 that were waiting for a site that needed them
+are fixed, each with a test that failed first (`ReconcilerLimitsTest`):
+
+- **A pending settlement that sent nothing is closed.** A failed row with no
+  transaction ends `expired` (`Reconciler::EXPIRED`) once its authorization
+  can no longer be spent: its `valid_before` passed and the token says it is
+  unspent, or, with no deadline in the log, a day passed (no offer allows
+  longer). Spent although we sent nothing is still `authorization_used`.
+- **The weekly check runs in batches.** Cron checks at most
+  `Reconciler::BATCH` (200) settled sales a run, from a cursor kept in state,
+  and sets `x402_pay.reconciled` only when it reached the end. A node that does
+  not answer stops the batch, so the week stays to do; sales citing the same
+  transaction are counted over the whole week, not per batch.
+- **Listeners hear the reconciler.** `ReconcileEvent` (id, outcome, the row
+  after, the row before) is dispatched once per row it changes. A listener
+  that throws is logged and the run goes on.
+- **The refused-payments limit counts the buyer's mistakes only.**
+  Every refused payment counts except the reasons in
+  `PaymentGate::NOT_BUYER_FAULTS` (a facilitator, ledger or settle that
+  failed on the seller's side, the stop switch). A first version listed the
+  reasons that count instead; the audit showed that any reason it did not
+  name (the self-hosted facilitator's free text, insufficient funds) was
+  never limited, so the list names the seller's faults.
+
+The same day, price fields sell in more than one currency: USDC and EURC on
+Arc mainnet, one `accepts` per ticked currency, each at its own price and no
+exchange rate. Fields keep selling dollars only until a site ticks euros
+(`x402_pay_update_10011`); the payment log names the token paid (`asset`,
+`x402_pay_update_10010`), and the reconciler reads it, falling back to the
+network's own token for old rows. A price event that sets the dollar price
+withdraws the euro price it did not set (`setPriceIn()` sets it), so a
+discount in dollars never leaves the old euro price on sale. The sweeper moves
+EURC first, whole, its gas paid in USDC, and the USDC sweep keeps the gas of
+every transfer of the run.
+
 ## 2026-11-26 (unreleased)
 
 ### With Markdownify, the format is Markdownify's and the charge ours
@@ -288,10 +327,6 @@ entity's own resource is charged by the gate, as any route is.
 | A Views REST export lists sold entities free. | It is the site builder's own export, and has no per-row access. |
 | A file's bytes are served by its URL. | Files are a separate mechanism (private files, `file_download`). |
 | An old revision is judged by its own price. | It needs the permission to view revisions, which editors have. |
-| A pending settlement that sent no transaction (`transaction ''`) is never closed. | It moved no money; the row is noise, not a loss. |
-| The weekly check reads every settled sale of the last 8 days in one cron run. | A site with thousands of sales a week needs a queue (Queue API, not Batch API, which is for interactive runs). |
-| `PaymentEvent` is not dispatched when the reconciler changes a row. | Subscribers see the sale as it ended at request time; the log has the later outcome. |
-| The refused-payments limit counts settle failures that are not the buyer's fault. | Telling them apart needs the facilitator's reason codes to be stable. |
 
 Revisit each one when a site needs it.
 
