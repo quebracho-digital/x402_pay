@@ -163,8 +163,23 @@ class Delivery {
 
   /**
    * What is sold: whatever a DeliveryEvent subscriber answers, else markdown.
+   *
+   * Public API: charge() calls it once the payment is settled or the sale is
+   * free, and other transports of the same sale (x402_pay_a2a) call it after
+   * their own payment. It checks nothing: the caller has priced, charged and
+   * checked access.
+   *
+   * @param \Symfony\Component\HttpFoundation\Request $request
+   *   The buyer's request (a JSON POST when it brings input).
+   * @param \Drupal\Core\Entity\FieldableEntityInterface $entity
+   *   The entity sold.
+   * @param \Drupal\x402_pay\Plugin\Field\FieldType\X402PriceItem $item
+   *   The field item that sells it.
+   *
+   * @return \Symfony\Component\HttpFoundation\Response
+   *   The delivery: a subscriber's response, else the view mode as markdown.
    */
-  private function deliver(Request $request, FieldableEntityInterface $entity, X402PriceItem $item): Response {
+  public function deliver(Request $request, FieldableEntityInterface $entity, X402PriceItem $item): Response {
     $event = $this->eventDispatcher->dispatch(new DeliveryEvent($entity, $item, $item->viewMode(), $request));
     return $event->getResponse() ?? $this->markdown($entity, $item->viewMode());
   }

@@ -1,0 +1,10 @@
+x402_pay_a2a.settings:
+  type: config_object
+  label: 'x402 Pay A2A settings'
+  mapping:
+    description:
+      type: label
+      label: 'What the agent card says the site is; empty: the site slogan'
+    offers_per_hour:
+      type: integer
+      label: 'Priced offers one visitor (IP) may ask for per hour; 0: no limit'

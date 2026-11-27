@@ -1,0 +1,54 @@
+services:
+  _defaults:
+    autowire: false
+  logger.channel.x402_pay_a2a:
+    parent: logger.channel_base
+    arguments: ['x402_pay_a2a']
+  x402_pay_a2a.skills:
+    class: Drupal\x402_pay_a2a\Skills
+    arguments: [!tagged_iterator x402_pay_a2a.skill]
+  x402_pay_a2a.tasks:
+    class: Drupal\x402_pay_a2a\TaskStore
+    arguments: ['@keyvalue.expirable']
+  x402_pay_a2a.ledger:
+    class: Drupal\x402_pay_a2a\Ledger
+    arguments: ['@database', '@keyvalue.expirable', '@datetime.time']
+  x402_pay_a2a.product:
+    class: Drupal\x402_pay_a2a\ProductSkill
+    arguments:
+      - '@x402_pay.delivery'
+      - '@x402_pay.facilitators'
+      - '@request_stack'
+      - '@keyvalue.expirable'
+      - '@key.repository'
+      - '@logger.channel.x402_pay_a2a'
+  Drupal\x402_pay_a2a\ProductSkill: '@x402_pay_a2a.product'
+  x402_pay_a2a.skill.catalog:
+    class: Drupal\x402_pay_a2a\Skill\CatalogSkill
+    arguments: ['@x402_pay.catalog', '@request_stack']
+    tags:
+      - { name: x402_pay_a2a.skill }
+  x402_pay_a2a.skill.product:
+    class: Drupal\x402_pay_a2a\Skill\ProductLookupSkill
+    arguments: ['@x402_pay_a2a.product', '@entity_type.manager', '@entity_field.manager', '@entity.repository', '@router.no_access_checks']
+    tags:
+      - { name: x402_pay_a2a.skill }
+  x402_pay_a2a.gate:
+    class: Drupal\x402_pay_a2a\A2aGate
+    arguments:
+      - '@x402_pay_a2a.skills'
+      - '@x402_pay_a2a.tasks'
+      - '@x402_pay_a2a.ledger'
+      - '@x402_pay_a2a.product'
+      - '@x402_pay.facilitators'
+      - '@x402_pay.log'
+      - '@x402_pay.psr17'
+      - '@x402_pay.psr_http_factory'
+      - '@x402_pay.http_foundation_factory'
+      - '@event_dispatcher'
+      - '@config.factory'
+      - '@url_generator'
+      - '@flood'
+      - '@x402_pay.ofac_sdn'
+      - '@x402_pay.stop'
+      - '@logger.channel.x402_pay_a2a'

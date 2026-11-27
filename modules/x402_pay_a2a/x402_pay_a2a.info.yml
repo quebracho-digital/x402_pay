@@ -1,0 +1,8 @@
+name: 'x402 Pay A2A'
+type: module
+description: 'Sells what x402 Pay sells to AI agents over A2A: an agent card, a catalog skill and a product skill, paid with the x402 extension.'
+core_version_requirement: ^11.1 || ^12
+package: Payments
+lifecycle: experimental
+dependencies:
+  - x402_pay:x402_pay

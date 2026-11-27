@@ -1,0 +1,27 @@
+x402_pay_a2a.card:
+  path: '/.well-known/agent-card.json'
+  defaults:
+    _controller: '\Drupal\x402_pay_a2a\Controller\A2aController'
+  methods: [GET]
+  requirements:
+    # Public: the card is how an agent finds out what is sold.
+    _access: 'TRUE'
+
+x402_pay_a2a.card_legacy:
+  path: '/.well-known/agent.json'
+  defaults:
+    _controller: '\Drupal\x402_pay_a2a\Controller\A2aController'
+  methods: [GET]
+  requirements:
+    # Public, as the card above.
+    _access: 'TRUE'
+
+x402_pay_a2a.rpc:
+  path: '/a2a'
+  defaults:
+    _controller: '\Drupal\x402_pay_a2a\Controller\A2aController'
+  methods: [POST]
+  requirements:
+    # Public: an agent has no account. What a skill delivers is checked
+    # against the visitor's own access, as over HTTP.
+    _access: 'TRUE'
