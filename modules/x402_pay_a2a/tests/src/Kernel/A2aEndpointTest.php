@@ -19,6 +19,7 @@ use Drupal\x402_pay\Event\PriceEvent;
 use Drupal\x402_pay\Facilitators;
 use Drupal\x402_pay_a2a\ProductSkill;
 use Drupal\x402_pay_a2a\SkillInterface;
+use Drupal\x402_pay_a2a\SkillProviderInterface;
 use Drupal\x402_pay_a2a\TaskStore;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -676,6 +677,88 @@ final class A2aEndpointTest extends KernelTestBase {
     $store->put('task-1', ['task' => ['id' => 'task-1']], 60);
     $this->assertSame(['task' => ['id' => 'task-1']], $store->get('task-1'));
     $this->assertNull($store->get('task-2'));
+  }
+
+  /**
+   * A free skill that answers its own id.
+   */
+  private function providedSkill(string $id): SkillInterface {
+    return new class($id) implements SkillInterface {
+
+      public function __construct(private readonly string $skillId) {}
+
+      /**
+       * {@inheritdoc}
+       */
+      public function id(): string {
+        return $this->skillId;
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      public function card(): array {
+        return [
+          'id' => $this->skillId,
+          'name' => $this->skillId,
+          'description' => 'A provided skill.',
+          'tags' => [],
+        ];
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      public function price(array $message): ?array {
+        return NULL;
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      public function execute(array $message, string $taskId, string $contextId): array {
+        return ['state' => A2a::COMPLETED, 'parts' => [['text' => $this->skillId]]];
+      }
+
+    };
+  }
+
+  /**
+   * A provider announces several skills, and the card's cache knows its tags.
+   *
+   * A module whose skills follow its content (one per listing) registers a
+   * SkillProviderInterface tagged x402_pay_a2a.skill_provider; it never
+   * replaces the module's registry.
+   */
+  public function testProviderAnnouncesSkillsWithItsCacheTags(): void {
+    $provider = new class([$this->providedSkill('test.one'), $this->providedSkill('test.two')]) implements SkillProviderInterface {
+
+      public function __construct(private readonly array $provided) {}
+
+      /**
+       * {@inheritdoc}
+       */
+      public function skills(): iterable {
+        return $this->provided;
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      public function cacheTags(): array {
+        return ['test_list'];
+      }
+
+    };
+    $this->container->get('x402_pay_a2a.skills')->addProvider($provider);
+    $response = $this->handle(Request::create('/.well-known/agent-card.json'));
+    $ids = array_column(json_decode($response->getContent(), TRUE)['skills'], 'id');
+    $this->assertContains('test.one', $ids);
+    $this->assertContains('test.two', $ids);
+    $this->assertContains('x402.catalog', $ids);
+    $this->assertContains('test_list', $response->getCacheableMetadata()->getCacheTags());
+    $task = $this->ask(['skill' => 'test.two'], FALSE)['result'];
+    $this->assertSame('test.two', $task['status']['message']['parts'][0]['text']);
   }
 
 }
