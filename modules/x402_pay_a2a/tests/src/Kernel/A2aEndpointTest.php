@@ -12,8 +12,10 @@ use Drupal\field\Entity\FieldStorageConfig;
 use Drupal\key\Entity\Key;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\user\Entity\Role;
+use Drupal\x402_pay\Event\DeliveryEvent;
 use Drupal\x402_pay\Event\PriceEvent;
 use Drupal\x402_pay\Facilitators;
+use Drupal\x402_pay_a2a\ProductSkill;
 use Drupal\x402_pay_a2a\SkillInterface;
 use Drupal\x402_pay_a2a\TaskStore;
 use PHPUnit\Framework\Attributes\Group;
@@ -23,6 +25,7 @@ use Quebracho\X402\A2aTaskStore;
 use Quebracho\X402\EvmExact;
 use Quebracho\X402\Facilitator;
 use Quebracho\X402\Signer;
+use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -378,6 +381,79 @@ final class A2aEndpointTest extends KernelTestBase {
    */
   public function testOnlyPostReachesTheEndpoint(): void {
     $this->assertSame(405, $this->handle(Request::create('/a2a', 'GET'))->getStatusCode());
+  }
+
+  // --- Products that take input (a service sold per call) -------------------------------------------------
+
+  /**
+   * The buyer's input reaches the delivery as a JSON POST, as over HTTP.
+   */
+  public function testTheInputReachesTheDeliveryAsAJsonPost(): void {
+    $seen = NULL;
+    $this->container->get('event_dispatcher')->addListener(DeliveryEvent::class, function (DeliveryEvent $e) use (&$seen): void {
+      $seen = [$e->request->getMethod(), json_decode($e->request->getContent(), TRUE), $e->request->headers->get('Content-Type')];
+      $e->setResponse(new JsonResponse(['verdict' => 'hire', 'input' => $seen[1]]));
+    });
+    $task = $this->ask(['skill' => 'x402.product', 'entity_type' => 'entity_test', 'id' => '1', 'input' => ['listing' => '7', 'budget' => 0.05]])['result'];
+    $done = $this->pay($task)['result'];
+    $this->assertSame(['POST', ['listing' => '7', 'budget' => 0.05], 'application/json'], $seen);
+    // A JSON delivery is a data part; markdown is a text part.
+    $this->assertSame(['verdict' => 'hire', 'input' => ['listing' => '7', 'budget' => 0.05]], $done['artifacts'][0]['parts'][0]['data']);
+  }
+
+  /**
+   * The input must be an object.
+   */
+  public function testTheInputMustBeAnObject(): void {
+    foreach (['text', 5, [1, 2]] as $input) {
+      $out = $this->ask(['skill' => 'x402.product', 'entity_type' => 'entity_test', 'id' => '1', 'input' => $input]);
+      $this->assertSame(A2a::INVALID_PARAMS, $out['error']['code'] ?? NULL, json_encode($input));
+    }
+  }
+
+  /**
+   * A delivery that is not 2xx is not charged and its body is not sent.
+   */
+  public function testAFailedDeliveryIsNotCharged(): void {
+    $this->container->get('event_dispatcher')->addListener(DeliveryEvent::class, fn(DeliveryEvent $e) => $e->setResponse(new JsonResponse(['error' => 'bad listing'], 400)));
+    $task = $this->ask(['skill' => 'x402.product', 'entity_type' => 'entity_test', 'id' => '1', 'input' => ['listing' => 'x']])['result'];
+    $done = $this->pay($task)['result'];
+    $this->assertSame('failed', $done['status']['state']);
+    $this->assertSame(0, $this->settles);
+  }
+
+  /**
+   * Another module's skill can sell a product through the module's own service.
+   */
+  public function testASkillCanSellAProductThroughTheProductService(): void {
+    $products = $this->container->get('x402_pay_a2a.product');
+    $skill = new class($products) implements SkillInterface {
+
+      public function __construct(private readonly ProductSkill $products) {}
+
+      public function id(): string {
+        return 'test.terms';
+      }
+
+      public function card(): array {
+        return ['id' => 'test.terms', 'name' => 'Terms', 'description' => 'The terms of X.', 'tags' => []];
+      }
+
+      public function price(array $message): ?array {
+        return $this->products->price(EntityTest::load(1), $message);
+      }
+
+      public function execute(array $message, string $taskId, string $contextId): array {
+        return $this->products->execute(EntityTest::load(1), $message, $taskId, $contextId);
+      }
+
+    };
+    $this->container->get('x402_pay_a2a.skills')->add($skill);
+    $task = $this->ask(['skill' => 'test.terms'])['result'];
+    $this->assertSame('input-required', $task['status']['state']);
+    $this->assertSame('10000', $task['status']['message']['metadata'][A2a::REQUIRED]['accepts'][0]['amount']);
+    $done = $this->pay($task)['result'];
+    $this->assertStringStartsWith("# Terms of X\n", $done['artifacts'][0]['parts'][0]['text']);
   }
 
   // --- The task store ---------------------------------------------------------------------------------------
