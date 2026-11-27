@@ -6,7 +6,7 @@ services:
     arguments: ['x402_pay_a2a']
   x402_pay_a2a.skills:
     class: Drupal\x402_pay_a2a\Skills
-    arguments: [!tagged_iterator x402_pay_a2a.skill]
+    arguments: [!tagged_iterator x402_pay_a2a.skill, !tagged_iterator x402_pay_a2a.skill_provider, '@logger.channel.x402_pay_a2a']
   x402_pay_a2a.tasks:
     class: Drupal\x402_pay_a2a\TaskStore
     arguments: ['@keyvalue.expirable']

@@ -125,9 +125,9 @@ final class A2aGate {
   /**
    * The card as a response the cache can hold and purge.
    *
-   * It depends on the site's name and slogan and on this module's settings;
-   * a change to either purges it. No public max-age: nothing could purge a
-   * browser's copy.
+   * It depends on the site's name and slogan, on this module's settings and
+   * on what the skill providers say; a change to any purges it. No public
+   * max-age: nothing could purge a browser's copy.
    */
   private function cacheable(Response $response): Response {
     if ($response->getStatusCode() !== 200) {
@@ -135,7 +135,7 @@ final class A2aGate {
     }
     $cacheable = new CacheableJsonResponse((string) $response->getContent(), 200, [], TRUE);
     $cacheable->getCacheableMetadata()
-      ->setCacheTags(['config:system.site', 'config:x402_pay_a2a.settings'])
+      ->setCacheTags(array_merge(['config:system.site', 'config:x402_pay_a2a.settings'], $this->skills->cacheTags()))
       ->setCacheContexts(['url.site'])
       ->setCacheMaxAge(Cache::PERMANENT);
     return $cacheable;

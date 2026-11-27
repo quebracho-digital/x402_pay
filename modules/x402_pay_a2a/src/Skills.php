@@ -4,13 +4,15 @@ declare(strict_types=1);
 
 namespace Drupal\x402_pay_a2a;
 
+use Psr\Log\LoggerInterface;
 use Quebracho\X402\A2a;
 use Quebracho\X402\A2aError;
 
 /**
  * Every skill the site offers.
  *
- * The module's and other modules' (services tagged x402_pay_a2a.skill).
+ * The module's and other modules' (services tagged x402_pay_a2a.skill), and
+ * the ones providers announce (tagged x402_pay_a2a.skill_provider).
  */
 final class Skills {
 
@@ -22,15 +24,85 @@ final class Skills {
   private array $skills = [];
 
   /**
-   * Collects the tagged skills.
+   * The providers, whose skills are asked for on every call.
+   *
+   * @var list<\Drupal\x402_pay_a2a\SkillProviderInterface>
+   */
+  private array $providers = [];
+
+  /**
+   * The provider and id pairs already warned about, so a call does not flood.
+   *
+   * @var array<string, true>
+   */
+  private array $warned = [];
+
+  /**
+   * Collects the tagged skills and providers.
    *
    * @param iterable<\Drupal\x402_pay_a2a\SkillInterface> $skills
    *   The services tagged x402_pay_a2a.skill.
+   * @param iterable<\Drupal\x402_pay_a2a\SkillProviderInterface> $providers
+   *   The services tagged x402_pay_a2a.skill_provider.
+   * @param \Psr\Log\LoggerInterface|null $logger
+   *   Where a duplicated id is warned about.
    */
-  public function __construct(iterable $skills = []) {
+  public function __construct(iterable $skills = [], iterable $providers = [], private readonly ?LoggerInterface $logger = NULL) {
     foreach ($skills as $skill) {
       $this->add($skill);
     }
+    foreach ($providers as $provider) {
+      $this->addProvider($provider);
+    }
+  }
+
+  /**
+   * Adds a provider.
+   */
+  public function addProvider(SkillProviderInterface $provider): void {
+    $this->providers[] = $provider;
+  }
+
+  /**
+   * The cache tags of every provider's list of skills.
+   *
+   * @return string[]
+   *   Cache tags.
+   */
+  public function cacheTags(): array {
+    $tags = [];
+    foreach ($this->providers as $provider) {
+      $tags = array_merge($tags, $provider->cacheTags());
+    }
+    return array_values(array_unique($tags));
+  }
+
+  /**
+   * Every skill by id: the added ones, then each provider's, first one wins.
+   *
+   * @return array<string, \Drupal\x402_pay_a2a\SkillInterface>
+   *   The skills.
+   */
+  private function all(): array {
+    $all = $this->skills;
+    foreach ($this->providers as $provider) {
+      foreach ($provider->skills() as $skill) {
+        $id = $skill->id();
+        if (!A2a::isId($id) || isset($all[$id])) {
+          $key = get_class($provider) . '|' . $id;
+          if (!isset($this->warned[$key])) {
+            $this->warned[$key] = TRUE;
+            $this->logger?->warning('Skill "@id" of @provider skipped: its id is not legal or another skill has it.', [
+              '@id' => $id,
+              '@provider' => get_class($provider),
+            ]);
+          }
+          continue;
+        }
+        $all[$id] = $skill;
+      }
+    }
+    return $all;
   }
 
   /**
@@ -54,7 +126,7 @@ final class Skills {
    *   One entry per skill.
    */
   public function cards(): array {
-    return array_values(array_map(static fn(SkillInterface $skill): array => $skill->card(), $this->skills));
+    return array_values(array_map(static fn(SkillInterface $skill): array => $skill->card(), $this->all()));
   }
 
   /**
@@ -68,10 +140,11 @@ final class Skills {
    */
   public function requested(array $message): SkillInterface {
     $id = Messages::data($message)['skill'] ?? NULL;
-    if (!is_string($id) || !isset($this->skills[$id])) {
+    $all = is_string($id) ? $this->all() : [];
+    if (!is_string($id) || !isset($all[$id])) {
       throw new A2aError('Invalid params', A2a::INVALID_PARAMS);
     }
-    return $this->skills[$id];
+    return $all[$id];
   }
 
 }

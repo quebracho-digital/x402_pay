@@ -6,6 +6,7 @@
 - Two skills ship: `x402.catalog` (free, what `/x402/discovery` lists) and `x402.product` (buy one entity's view mode at the price its HTTP 402 asks, named by `entity_type` + `id` or by a `url` of this site).
 - Nothing is bypassed: the visitor's own view access, the price event, the delivery event, the stop switch and OFAC apply as over HTTP; what cannot be bought is one and the same `INVALID_PARAMS`.
 - Another module adds a skill as a service tagged `x402_pay_a2a.skill` implementing `SkillInterface`, and can sell an entity through the `x402_pay_a2a.product` service (`ProductSkill::price()`, `describe()` and `execute()`).
+- A module whose skills follow its content (one per listing, say) implements `SkillProviderInterface` and tags the service `x402_pay_a2a.skill_provider`; its skills are asked for on every call and its cache tags go on the agent card.
 - Payments are claimed in x402_pay's `x402_pay_claim` table (atomic), tasks live in `keyvalue.expirable`, and settlements are logged in `x402_pay_log` like the HTTP gate does.
 
 ## How it works
@@ -29,6 +30,18 @@ services:
 ```
 
 Implement `Drupal\x402_pay_a2a\SkillInterface`: `price()` validates the message (throw `Quebracho\X402\A2aError` with `A2a::INVALID_PARAMS`) and returns the offers or NULL when free; `execute()` returns `state`, `parts` and optionally `artifacts`.
+
+### Skills that follow content
+
+```yaml
+services:
+  my_module.skills:
+    class: Drupal\my_module\ThingSkills
+    tags:
+      - { name: x402_pay_a2a.skill_provider }
+```
+
+`skills()` returns the `SkillInterface` objects that exist now; they join the agent card and the dispatch, resolved on every call, so a new or retired item shows at once. `cacheTags()` returns the tags the list depends on (`my_entity_list`): the card's cache carries them. Where two skills share an id the first wins (the module's own and tagged skills before any provider's) and a warning is logged.
 
 ## Notes
 
