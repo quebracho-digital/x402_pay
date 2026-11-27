@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\x402_pay_a2a\Kernel;
 
+use Drupal\Core\Cache\CacheableResponseInterface;
 use Drupal\Core\Entity\Entity\EntityViewMode;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\entity_test\Entity\EntityTest;
@@ -12,6 +13,7 @@ use Drupal\field\Entity\FieldStorageConfig;
 use Drupal\key\Entity\Key;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\user\Entity\Role;
+use Drupal\x402_pay\Delivery;
 use Drupal\x402_pay\Event\DeliveryEvent;
 use Drupal\x402_pay\Event\PriceEvent;
 use Drupal\x402_pay\Facilitators;
@@ -24,6 +26,7 @@ use Quebracho\X402\A2a;
 use Quebracho\X402\A2aTaskStore;
 use Quebracho\X402\EvmExact;
 use Quebracho\X402\Facilitator;
+use Quebracho\X402\Networks;
 use Quebracho\X402\Signer;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -180,8 +183,6 @@ final class A2aEndpointTest extends KernelTestBase {
     ]);
   }
 
-  // --- The agent card ----------------------------------------------------------------------------------------
-
   /**
    * The card is at the well-known path, named after the site.
    */
@@ -254,8 +255,6 @@ final class A2aEndpointTest extends KernelTestBase {
     $this->assertSame('hi', $task['status']['message']['parts'][0]['text']);
   }
 
-  // --- The catalog skill --------------------------------------------------------------------------------------
-
   /**
    * The catalog is free and lists what /x402/discovery lists.
    */
@@ -267,8 +266,6 @@ final class A2aEndpointTest extends KernelTestBase {
     $this->assertSame(array_column($discovery, 'resource'), array_column($items, 'resource'));
     $this->assertSame(0, $this->settles);
   }
-
-  // --- The product skill ---------------------------------------------------------------------------------------
 
   /**
    * Buying needs the x402 extension.
@@ -444,8 +441,6 @@ final class A2aEndpointTest extends KernelTestBase {
     $this->assertSame(405, $this->handle(Request::create('/a2a', 'GET'))->getStatusCode());
   }
 
-  // --- Products that take input (a service sold per call) ---
-
   /**
    * The buyer's input reaches the delivery as a JSON POST, as over HTTP.
    */
@@ -551,7 +546,125 @@ final class A2aEndpointTest extends KernelTestBase {
     $this->assertStringStartsWith("# Terms of X\n", $done['artifacts'][0]['parts'][0]['text']);
   }
 
-  // --- The task store ---------------------------------------------------------------------------------------
+  /**
+   * Refused payments over A2A count toward the same limit as over HTTP.
+   */
+  public function testRefusedPaymentsAreLimited(): void {
+    $this->config('x402_pay.settings')->set('refused_payments', 2)->save();
+    $facilitator = $this->createMock(Facilitator::class);
+    $facilitator->method('verify')->willReturn([
+      'isValid' => FALSE,
+      'invalidReason' => 'execution reverted: transfer amount exceeds balance',
+    ]);
+    $facilitators = $this->createMock(Facilitators::class);
+    $facilitators->method('for')->willReturn($facilitator);
+    $this->container->set('x402_pay.facilitators', $facilitators);
+    $task = $this->ask(['skill' => 'x402.product', 'entity_type' => 'entity_test', 'id' => '1'])['result'];
+    $this->pay($task);
+    $this->pay($task);
+    $third = $this->pay($task);
+    $this->assertSame(-32000, $third['error']['code'] ?? NULL, json_encode($third));
+    $this->assertSame('too_many_refused_payments', $third['error']['data']['reason']);
+    $this->assertSame(0, $this->settles);
+  }
+
+  /**
+   * Offers cost the site a stored task: a visitor gets a bounded number.
+   */
+  public function testOffersPerVisitorAreLimited(): void {
+    $this->config('x402_pay_a2a.settings')->set('offers_per_hour', 2)->save();
+    $ask = fn() => $this->ask(['skill' => 'x402.product', 'entity_type' => 'entity_test', 'id' => '1']);
+    $this->assertSame('input-required', $ask()['result']['status']['state']);
+    $this->assertSame('input-required', $ask()['result']['status']['state']);
+    $third = $ask();
+    $this->assertSame(-32000, $third['error']['code'] ?? NULL);
+    $this->assertSame('too_many_offers', $third['error']['data']['reason']);
+    // Free skills are never limited.
+    $catalog = $this->ask(['skill' => 'x402.catalog'], FALSE);
+    $this->assertSame('completed', $catalog['result']['status']['state']);
+  }
+
+  /**
+   * A priced skill's offer names its own resource, not a product's.
+   */
+  public function testEachSkillsOfferNamesItsOwnResource(): void {
+    $skill = new class implements SkillInterface {
+
+      /**
+       * {@inheritdoc}
+       */
+      public function id(): string {
+        return 'test.paid';
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      public function card(): array {
+        return ['id' => 'test.paid', 'name' => 'Paid', 'description' => 'A paid thing.', 'tags' => []];
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      public function price(array $message): ?array {
+        return [Networks::requirements('eip155:5042002', '0.02', '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266')];
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      public function execute(array $message, string $taskId, string $contextId): array {
+        return ['state' => A2a::COMPLETED, 'parts' => [['text' => 'done']]];
+      }
+
+    };
+    $this->container->get('x402_pay_a2a.skills')->add($skill);
+    $product = $this->ask(['skill' => 'x402.product', 'entity_type' => 'entity_test', 'id' => '1'])['result'];
+    $this->assertStringEndsWith('/entity_test/1', $product['status']['message']['metadata'][A2a::REQUIRED]['resource']['url']);
+    $paid = $this->ask(['skill' => 'test.paid'])['result'];
+    $url = $paid['status']['message']['metadata'][A2a::REQUIRED]['resource']['url'];
+    $this->assertStringNotContainsString('entity_test', $url);
+    $this->assertStringEndsWith('/a2a', $url);
+  }
+
+  /**
+   * The card is a cacheable Drupal response, invalidated with its config.
+   */
+  public function testTheCardIsCacheableWithItsConfig(): void {
+    $response = $this->handle(Request::create('/.well-known/agent-card.json'));
+    $this->assertInstanceOf(CacheableResponseInterface::class, $response);
+    $tags = $response->getCacheableMetadata()->getCacheTags();
+    $this->assertContains('config:system.site', $tags);
+    $this->assertContains('config:x402_pay_a2a.settings', $tags);
+    $this->assertContains('url.site', $response->getCacheableMetadata()->getCacheContexts());
+  }
+
+  /**
+   * Only a JSON body is taken: a form or text POST from a page is refused.
+   *
+   * A cross-site page can send text/plain without a preflight; JSON needs
+   * one, which the site does not grant.
+   */
+  public function testOnlyJsonBodiesAreTaken(): void {
+    foreach (['text/plain', 'application/x-www-form-urlencoded', ''] as $type) {
+      $request = Request::create('/a2a', 'POST', content: json_encode([
+        'jsonrpc' => '2.0',
+        'id' => 1,
+        'method' => 'message/send',
+        'params' => [],
+      ]));
+      $request->headers->set('Content-Type', $type);
+      $this->assertSame(415, $this->handle($request)->getStatusCode(), $type);
+    }
+  }
+
+  /**
+   * The delivery a product skill runs is x402_pay's own, as public API.
+   */
+  public function testTheDeliveryIsX402PaysPublicApi(): void {
+    $this->assertTrue((new \ReflectionMethod(Delivery::class, 'deliver'))->isPublic());
+  }
 
   /**
    * Drupal's expirable key-value is the task store.
