@@ -153,4 +153,22 @@ final class SweeperEurcTest extends UnitTestCase {
     }
   }
 
+  /**
+   * The nonce is read once per wallet and network, then counted locally.
+   *
+   * A load-balanced node may not yet see the EURC transfer when the USDC one
+   * asks for the pending nonce: both would get the same one.
+   */
+  public function testTheNonceIsCountedLocallyWithinRun(): void {
+    $this->sweeper([self::USDC => 140000, self::EURC => 500000])->sweep();
+    $asked = [];
+    foreach ($this->history as $h) {
+      $call = json_decode((string) $h['request']->getBody(), TRUE);
+      if ($call['method'] === 'eth_getTransactionCount') {
+        $asked[] = $h['request']->getUri()->getHost();
+      }
+    }
+    $this->assertSame(count(array_unique($asked)), count($asked), 'one read per network');
+  }
+
 }

@@ -121,15 +121,24 @@ final class ReconcilerLimitsTest extends KernelTestBase {
   }
 
   /**
-   * Nothing sent and no nonce to ask about: closed after a day.
+   * Nothing to ask the chain about: after a day, a person looks.
+   *
+   * A row with no nonce cannot be proven unpaid (a facilitator that timed
+   * out may have settled it), so it is not closed as expired: it is marked
+   * for a person and leaves the automatic queue.
    */
-  public function testRowWithNothingToAskAboutIsClosedAfterOneDay(): void {
+  public function testRowWithNothingToAskAboutGoesToPersonAfterOneDay(): void {
     $young = $this->row('failed', 'unexpected_settle_error', '', 3600);
     $old = $this->row('failed', 'unexpected_settle_error', '', 2 * 86400);
     $outcomes = array_column($this->reconciler()->pending(), 'outcome', 'id');
     $this->assertSame('pending', $outcomes[$young]);
-    $this->assertSame('expired', $outcomes[$old]);
-    $this->assertSame(['failed', Reconciler::EXPIRED], $this->outcome($old));
+    $this->assertSame('unverifiable', $outcomes[$old]);
+    $this->assertSame(['failed', Reconciler::UNVERIFIABLE], $this->outcome($old));
+    $this->assertArrayNotHasKey(
+      $old,
+      array_column($this->reconciler()->pending(), 'outcome', 'id'),
+    );
+    $this->assertNotSame(Reconciler::EXPIRED, Reconciler::UNVERIFIABLE);
   }
 
   /**
@@ -306,12 +315,63 @@ final class ReconcilerLimitsTest extends KernelTestBase {
   }
 
   /**
-   * The reasons that are the buyer's fault are declared as a set.
+   * What is not the buyer's fault is declared; everything else counts.
    */
-  public function testTheBuyersFaultsAreDeclared(): void {
-    $this->assertContains('invalid_exact_evm_payload_signature', PaymentGate::BUYER_FAULTS);
-    $this->assertNotContains('unexpected_settle_error', PaymentGate::BUYER_FAULTS);
-    $this->assertNotContains('facilitator_unavailable', PaymentGate::BUYER_FAULTS);
+  public function testTheSellersFaultsAreDeclared(): void {
+    foreach ([
+      'unexpected_settle_error',
+      'unexpected_verify_error',
+      'facilitator_unavailable',
+      'settlement_pending',
+      'ledger_unavailable',
+      'payments_paused',
+    ] as $reason) {
+      $this->assertContains($reason, PaymentGate::NOT_BUYER_FAULTS, $reason);
+    }
+    $this->assertNotContains('insufficient_funds', PaymentGate::NOT_BUYER_FAULTS);
+  }
+
+  /**
+   * A refusal for a reason no list names still counts.
+   *
+   * The list is of the seller's faults, not of the buyer's.
+   */
+  public function testAnUnlistedBuyerRefusalCounts(): void {
+    $this->config('x402_pay.settings')->set('refused_payments', 2)->save();
+    $facilitator = $this->createMock(Facilitator::class);
+    $facilitator->method('verify')->willReturn([
+      'isValid' => FALSE,
+      'invalidReason' => 'execution reverted: transfer amount exceeds balance',
+    ]);
+    $facilitators = $this->createMock(Facilitators::class);
+    $facilitators->method('for')->willReturn($facilitator);
+    $this->container->set('x402_pay.facilitators', $facilitators);
+    $req = Networks::requirements('eip155:5042002', '0.01', self::PAY_TO);
+    $gate = $this->container->get('x402_pay.gate');
+    $statuses = [];
+    for ($i = 0; $i < 3; $i++) {
+      $statuses[] = $gate->handle(
+        $this->paidRequest($req),
+        $req,
+        ['url' => 'https://example.com/a'],
+        NULL,
+        fn() => new HttpResponse('paid'),
+      )->getStatusCode();
+    }
+    $this->assertSame(429, $statuses[2], json_encode($statuses));
+  }
+
+  /**
+   * A row the chain cannot judge does not stop the weekly check.
+   */
+  public function testOneSilentRowDoesNotStallTheWeek(): void {
+    $this->row('settled', NULL, '', 3600, self::NONCE);
+    $this->settledRows(3);
+    $reconciler = $this->reconciler();
+    $reconciler->cron();
+    $reconciler->cron();
+    $this->assertSame(3, $this->receiptsAsked(), 'Every real sale is checked.');
+    $this->assertGreaterThan(0, (int) \Drupal::state()->get('x402_pay.reconciled', 0));
   }
 
 }
