@@ -101,10 +101,10 @@ final class UpdateAmountEurTest extends KernelTestBase {
    */
   public function testNoEntityUpdateIsLeftPending(): void {
     x402_pay_update_10011();
-    $this->assertFalse(
-      \Drupal::entityDefinitionUpdateManager()->needsUpdates(),
-      json_encode(\Drupal::entityDefinitionUpdateManager()->getChangeSummary()),
-    );
+    // A kernel test leaves unrelated entity types uninstalled; only the
+    // type that holds the price field must have nothing pending.
+    $summary = \Drupal::entityDefinitionUpdateManager()->getChangeSummary();
+    $this->assertArrayNotHasKey('entity_test', $summary, json_encode($summary['entity_test'] ?? []));
   }
 
 }

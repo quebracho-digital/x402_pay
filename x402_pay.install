@@ -6,6 +6,7 @@
  */
 
 use Drupal\Core\Entity\Sql\SqlEntityStorageInterface;
+use Drupal\Core\Field\FieldStorageDefinitionListenerInterface;
 
 /**
  * Implements hook_schema().
@@ -207,8 +208,9 @@ function x402_pay_update_10010(): void {
  *    table of every x402_price field storage that lacks it (a table or
  *    column that is already there is left alone).
  * 2. The stored schema data (key-value `entity.storage_schema.sql`): the
- *    entity type's storage schema handler is told the field storage changed
- *    (onFieldStorageDefinitionUpdate), so Drupal's record of the field's
+ *    entity storage, as field storage definition listener, is told the field
+ *    storage changed (onFieldStorageDefinitionUpdate); it works for entity
+ *    types that declare no storage_schema handler too, so Drupal's record of the field's
  *    tables and columns matches the database and the entity-definition status
  *    report stays clean. Core rewrites it from the definition; it does not
  *    touch the columns it was not asked to.
@@ -234,8 +236,11 @@ function x402_pay_update_10011(): void {
     }
     // Same definition twice: the columns are already in place, what is left
     // is Drupal's stored schema data of the field.
-    $manager->getHandler($storage->getTargetEntityTypeId(), 'storage_schema')
-      ->onFieldStorageDefinitionUpdate($storage, $storage);
+    // The storage itself is the listener: it builds the entity type's
+    // schema handler, or core's default one when the type declares none.
+    if ($entityStorage instanceof FieldStorageDefinitionListenerInterface) {
+      $entityStorage->onFieldStorageDefinitionUpdate($storage, $storage);
+    }
   }
   $defaults = ['currencies' => ['USD'], 'amounts' => []];
   foreach (\Drupal::configFactory()->listAll('field.field.') as $name) {
