@@ -24,7 +24,7 @@ Drupal module that charges for any response over HTTP 402 (x402), in USDC on
 
 ## What is new in this release
 
-- **Runs on `quebracho/x402` `^0.7.1`.** 0.7.0 adds A2A, EURC on Arc and a safe
+- **Runs on `quebracho/x402` `^0.7.1`.** 0.7 adds A2A, EURC on Arc and a safe
   replay of a paid answer; nothing existing changes for a site.
 - **Sell in euros beside dollars.** A price field can carry an EURC price
   (Arc mainnet) next to its USDC one: one offer per ticked currency, each at
