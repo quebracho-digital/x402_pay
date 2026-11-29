@@ -11,8 +11,8 @@ Drupal module that charges for any response over HTTP 402 (x402), in USDC on
   [Ombú](https://github.com/quebracho-digital/ombu), the agent mall.
 - **Built on:** the MIT library
   [`quebracho/x402`](https://github.com/quebracho-digital/x402)
-  `^0.6` (protocol, signatures, facilitators, OFAC screening, the stop
-  switch); this module
+  `^0.7` (protocol, signatures, facilitators, OFAC screening, the stop
+  switch, A2A); this module
   is what Drupal adds around it. PHP only: no Node.js, no npm.
 - **Install:** `composer require drupal/x402_pay`, enable it, set a seller key
   (Key module) and a network at `/admin/config/services/x402`.
@@ -24,6 +24,27 @@ Drupal module that charges for any response over HTTP 402 (x402), in USDC on
 
 ## What is new in this release
 
+- **Runs on `quebracho/x402` `^0.7`.** 0.7.0 adds A2A, EURC on Arc and a safe
+  replay of a paid answer; nothing existing changes for a site.
+- **Sell in euros beside dollars.** A price field can carry an EURC price
+  (Arc mainnet) next to its USDC one: one offer per ticked currency, each at
+  its own price, no exchange rate. A field sells dollars only until a site
+  ticks euros. The payment log names the token paid (`asset`) and the sweeper
+  moves EURC first, whole. Run `drush updatedb` (10010 and 10011).
+- **Sell to A2A agents.** The new submodule **x402 Pay A2A**
+  (`modules/x402_pay_a2a`) serves an agent card at
+  `/.well-known/agent-card.json` and JSON-RPC at `POST /a2a`, and charges
+  with the x402 extension. Two skills ship (`x402.catalog`, free, and
+  `x402.product`); other modules add skills, or skills that follow their
+  content. Nothing is bypassed: access, price events, the stop switch and
+  OFAC apply as over HTTP. See its [README](modules/x402_pay_a2a/README.md).
+- **The reconciler closes its four known limits.** A failed settlement that
+  sent nothing ends `expired`; the weekly check runs in batches of 200;
+  listeners hear each row it changes (`ReconcileEvent`); a seller's own
+  failures no longer count against a buyer's limit. See
+  [DECISIONS.md](DECISIONS.md).
+- **A home page for agents** at `/index.md` (and a prefix of your choice),
+  where modules add their own sections.
 - **Runs on `quebracho/x402` `^0.6`.** 0.6.0 binds each payment state in the
   library's ledger to the offer it paid for, and adds an experimental
   Concordium scheme. The module keeps no ledger of its own and offers no
@@ -360,6 +381,17 @@ exportable config.
 Built for [Ombú](https://github.com/quebracho-digital/ombu), the agent mall;
 plan and status in its [ROADMAP](https://github.com/quebracho-digital/ombu/blob/main/ROADMAP.md).
 What was chosen, what was not and why: [DECISIONS.md](DECISIONS.md).
+
+## AI assistance
+
+Most of this module's code, tests and documentation are written with an AI
+assistant (Claude Code); commits say so in a `Co-Authored-By` line. The
+maintainer reads, runs and answers for every line, and each fix ships with a
+test that failed first and an audit by a reviewer who did not write it (see
+[DECISIONS.md](DECISIONS.md)). Drupal.org issues and merge requests that
+carry AI-written code or text say so in their description, as the [Drupal
+AI policy](https://www.drupal.org/docs/develop/issues/issue-procedures-and-etiquette/policy-on-the-use-of-ai-when-contributing-to-drupal)
+asks.
 
 ## Licence
 
