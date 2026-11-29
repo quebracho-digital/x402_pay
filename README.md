@@ -11,7 +11,7 @@ Drupal module that charges for any response over HTTP 402 (x402), in USDC on
   [Ombú](https://github.com/quebracho-digital/ombu), the agent mall.
 - **Built on:** the MIT library
   [`quebracho/x402`](https://github.com/quebracho-digital/x402)
-  `^0.7` (protocol, signatures, facilitators, OFAC screening, the stop
+  `^0.7.1` (protocol, signatures, facilitators, OFAC screening, the stop
   switch, A2A); this module
   is what Drupal adds around it. PHP only: no Node.js, no npm.
 - **Install:** `composer require drupal/x402_pay`, enable it, set a seller key
@@ -24,7 +24,7 @@ Drupal module that charges for any response over HTTP 402 (x402), in USDC on
 
 ## What is new in this release
 
-- **Runs on `quebracho/x402` `^0.7`.** 0.7.0 adds A2A, EURC on Arc and a safe
+- **Runs on `quebracho/x402` `^0.7.1`.** 0.7.0 adds A2A, EURC on Arc and a safe
   replay of a paid answer; nothing existing changes for a site.
 - **Sell in euros beside dollars.** A price field can carry an EURC price
   (Arc mainnet) next to its USDC one: one offer per ticked currency, each at
