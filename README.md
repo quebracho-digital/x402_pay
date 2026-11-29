@@ -30,7 +30,7 @@ Drupal module that charges for any response over HTTP 402 (x402), in USDC on
   (Arc mainnet) next to its USDC one: one offer per ticked currency, each at
   its own price, no exchange rate. A field sells dollars only until a site
   ticks euros. The payment log names the token paid (`asset`) and the sweeper
-  moves EURC first, whole. Run `drush updatedb` (10010 and 10011).
+  moves EURC first, whole. Run `drush updatedb` (10009 to 10011).
 - **Sell to A2A agents.** The new submodule **x402 Pay A2A**
   (`modules/x402_pay_a2a`) serves an agent card at
   `/.well-known/agent-card.json` and JSON-RPC at `POST /a2a`, and charges
@@ -43,13 +43,8 @@ Drupal module that charges for any response over HTTP 402 (x402), in USDC on
   listeners hear each row it changes (`ReconcileEvent`); a seller's own
   failures no longer count against a buyer's limit. See
   [DECISIONS.md](DECISIONS.md).
-- **A home page for agents** at `/index.md` (and a prefix of your choice),
+- **A home page for agents** at `/index.md` and `/{language prefix}.md`,
   where modules add their own sections.
-- **Runs on `quebracho/x402` `^0.6`.** 0.6.0 binds each payment state in the
-  library's ledger to the offer it paid for, and adds an experimental
-  Concordium scheme. The module keeps no ledger of its own and offers no
-  Concordium network, so nothing changes for a site: `drush cr` after
-  updating.
 - **A stop switch pauses every payment at once.** `drush x402:stop on "why"`
   or the **Pause payments** tab of the settings (its own permission, *Pause
   and resume x402 payments*): a paid request is answered `503

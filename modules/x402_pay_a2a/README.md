@@ -52,3 +52,6 @@ services:
 - `POST /a2a` takes only `application/json` or `application/a2a+json` (415 otherwise). The card is a cacheable response tagged with the site and module config.
 - A skill that sells at a URL of its own implements `ResourceAwareSkillInterface::resource()`; the others are offered at `/a2a`.
 - The seller key of a product is found again at payment time through a key-value map from the seller's address to the Key id of its field (never the key). A seller set by a price event with `setSeller()` is not remembered: with Circle's keyless authentication such a payment cannot be settled.
+- The refused-payment and offer limits use core's flood control, keyed by client IP. Behind a proxy or CDN, set `reverse_proxy` and `reverse_proxy_addresses` in `settings.php`, or every agent shares one address.
+- A skill provider's entries go on the agent card, which is cached for everyone: they must not depend on who asks.
+- `description` and `offers_per_hour` have no form yet; change them with `drush config:set x402_pay_a2a.settings`.
