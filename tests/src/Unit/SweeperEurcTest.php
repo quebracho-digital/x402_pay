@@ -168,7 +168,7 @@ final class SweeperEurcTest extends UnitTestCase {
         $asked[] = $h['request']->getUri()->getHost();
       }
     }
-    $this->assertSame(count(array_unique($asked)), count($asked), 'one read per network');
+    $this->assertCount(count(array_unique($asked)), $asked, 'one read per network');
   }
 
 }

@@ -9,7 +9,9 @@ checksummed
 checksumming
 concordium
 devnet
+drupals
 duplicate
+eurc
 externalagent
 facilitators
 keccak
@@ -22,7 +24,7 @@ markdownify
 mdanter
 microlamport
 micropayments
-ñandú
+multicurrency
 ofac
 ombú
 ombú's
@@ -43,3 +45,4 @@ viem
 viem's
 xbuyer
 xhtml
+ñandú

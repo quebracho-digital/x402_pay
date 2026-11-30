@@ -210,10 +210,10 @@ function x402_pay_update_10010(): void {
  * 2. The stored schema data (key-value `entity.storage_schema.sql`): the
  *    entity storage, as field storage definition listener, is told the field
  *    storage changed (onFieldStorageDefinitionUpdate); it works for entity
- *    types that declare no storage_schema handler too, so Drupal's record of the field's
- *    tables and columns matches the database and the entity-definition status
- *    report stays clean. Core rewrites it from the definition; it does not
- *    touch the columns it was not asked to.
+ *    types that declare no storage_schema handler too, so Drupal's record of
+ *    the field's tables and columns matches the database and the
+ *    entity-definition status report stays clean. Core rewrites it from the
+ *    definition; it does not touch the columns it was not asked to.
  * 3. The config: the currencies and amounts defaults of each field.
  */
 function x402_pay_update_10011(): void {
