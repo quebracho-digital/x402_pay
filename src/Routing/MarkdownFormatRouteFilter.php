@@ -31,13 +31,15 @@ final class MarkdownFormatRouteFilter implements FilterInterface {
   /**
    * Whether any candidate route says it answers the markdown format.
    *
-   * A page that does not (a view, a node) is read as HTML and converted by
-   * the gate: asking core for markdown there would only end in a 406.
+   * A route that does not (a View, any HTML-only page) is not asked for
+   * markdown here: core would drop it and answer 406 before anything could
+   * run. It stays an HTML route, and the gate then answers a ".md" under its
+   * name: the entity's page converted, a response another subscriber gave,
+   * or 404, never the HTML page under a ".md" name.
    */
   private static function someRouteReadsMarkdown(RouteCollection $collection): bool {
     foreach ($collection as $route) {
-      $formats = $route->getRequirement('_format');
-      if (is_string($formats) && in_array('markdown', array_map('trim', explode('|', $formats)), TRUE)) {
+      if (MarkdownPathProcessor::routeReadsMarkdown($route)) {
         return TRUE;
       }
     }

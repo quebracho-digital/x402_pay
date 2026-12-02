@@ -60,9 +60,15 @@ final class MarkdownRouteTest extends BrowserTestBase {
     $this->assertSession()->statusCodeEquals(200);
     $this->assertSession()->responseHeaderContains('Content-Type', 'text/markdown');
     $this->assertSession()->responseContains('# Test page');
-    // A page without a markdown route is not its HTML under a .md name.
+    // A page without a markdown route is not its HTML under a .md name:
+    // 404, not the 406 core answered when the format was forced on it.
     $this->drupalGet('user/login.md');
-    $this->assertSession()->statusCodeNotEquals(200);
+    $this->assertSession()->statusCodeEquals(404);
+    // The same for a route that declares HTML only, as a View does.
+    $this->drupalGet('x402-test/html-only');
+    $this->assertSession()->statusCodeEquals(200);
+    $this->drupalGet('x402-test/html-only.md');
+    $this->assertSession()->statusCodeEquals(404);
   }
 
 }

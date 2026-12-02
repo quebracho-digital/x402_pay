@@ -22,3 +22,12 @@ x402_pay_home_test.page_markdownify:
   requirements:
     _access: 'TRUE'
     _format: 'markdown'
+
+# A page that answers HTML only, as a View does: its ".md" must not be a 406.
+x402_pay_home_test.html_only:
+  path: '/x402-test/html-only'
+  defaults:
+    _controller: '\Drupal\x402_pay_home_test\Controller\PageController::html'
+  requirements:
+    _access: 'TRUE'
+    _format: 'html'

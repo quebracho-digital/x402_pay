@@ -26,6 +26,28 @@
 6. **Written down.** Each decision below says what was rejected and when to
    revisit it. Scope and releases are the maintainer's call.
 
+## 2026-12-02 (unreleased)
+
+### A ".md" asks for the markdown format only where a route can answer it
+
+- **Problem:** the format filter gave every ".md" path the markdown format.
+  A route that declares `_format: html` only, as a View page does, was then
+  dropped by core, which answered 406 "Supported formats: html" before the
+  gate or any other subscriber could run. A site that answers its own
+  ".md" for such a page (a request subscriber) never got the chance.
+- **Now:** the filter sets the markdown format only if a candidate route
+  lists `markdown` in `_format`, read as core reads it (split on `|`, names
+  compared as written: `MarkdownPathProcessor::routeReadsMarkdown()`, also
+  used by the gate). Any other page stays an HTML route, and the gate
+  answers its ".md" as before: an entity's page converted or sold, a
+  response another subscriber gave, or 404 -- never the HTML page under a
+  ".md" name, and never a 406.
+- **Known limit:** a View or other non-entity page has no conversion here,
+  so its ".md" is 404 unless the site answers it. Converting such pages
+  needs decisions on cache, access and price, so it is not part of this fix.
+- **Test:** `MarkdownRouteTest` (an HTML-only route's ".md" is 404; it was
+  406) and `MarkdownFormatRouteFilterTest` failed on the old filter.
+
 ## 2026-11-27 (unreleased)
 
 ### Four known limits, fixed; and one price per currency

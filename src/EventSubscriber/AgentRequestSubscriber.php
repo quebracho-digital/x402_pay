@@ -200,7 +200,7 @@ final class AgentRequestSubscriber implements EventSubscriberInterface {
    */
   private function answersMarkdown(Request $request): bool {
     $route = $request->attributes->get('_route_object');
-    return $route && in_array('markdown', explode('|', (string) $route->getRequirement('_format')), TRUE);
+    return $route && MarkdownPathProcessor::routeReadsMarkdown($route);
   }
 
   /**

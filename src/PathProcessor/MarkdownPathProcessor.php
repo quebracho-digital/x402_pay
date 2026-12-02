@@ -6,6 +6,7 @@ namespace Drupal\x402_pay\PathProcessor;
 
 use Drupal\Core\PathProcessor\InboundPathProcessorInterface;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\Routing\Route;
 
 /**
  * Any page plus ".md" is that page asked for as markdown.
@@ -30,6 +31,17 @@ final class MarkdownPathProcessor implements InboundPathProcessorInterface {
    */
   public static function asked(Request $request): bool {
     return str_ends_with($request->getPathInfo(), '.md');
+  }
+
+  /**
+   * Whether a route says it answers the markdown format.
+   *
+   * Read as core reads `_format`: a list split on "|", each name compared as
+   * written, so the route is kept or dropped by core's format filter exactly
+   * as it is here.
+   */
+  public static function routeReadsMarkdown(Route $route): bool {
+    return in_array('markdown', explode('|', (string) $route->getRequirement('_format')), TRUE);
   }
 
   /**
