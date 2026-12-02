@@ -98,7 +98,7 @@ final class DrushCommandsTest extends BrowserTestBase {
     $this->drushRun('x402:stop', ['on', 'incident'], [], 0);
     $key = '0x' . str_repeat('11', 32);
     $out = $this->drushRun('x402:buy', ['https://example.invalid/paid'], [], 1, ['BUYER_PRIVATE_KEY' => $key]);
-    $this->assertMatchesRegularExpression('/paus/i', $out);
+    $this->assertMatchesRegularExpression('/paused|pausing|pause/i', $out);
     $this->drushRun('x402:stop', ['off'], [], 0);
   }
 

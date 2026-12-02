@@ -19,6 +19,7 @@ use Quebracho\X402\ChainFacilitator;
 use Quebracho\X402\CircleFacilitator;
 use Quebracho\X402\FacilitatorException;
 use Quebracho\X402\HttpFacilitator;
+use Quebracho\X402\Networks;
 
 /**
  * Which facilitator a network uses: ours first, then the URL set, then Circle.
@@ -27,8 +28,14 @@ use Quebracho\X402\HttpFacilitator;
 final class FacilitatorsTest extends UnitTestCase {
 
   private const ARC = 'eip155:5042002';
-  private const SOLANA = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1';
   private const GAS_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
+
+  /**
+   * The first Solana network the library knows.
+   */
+  private function solana(): string {
+    return array_key_first(array_filter(Networks::all(), fn($id) => str_starts_with($id, 'solana:'), ARRAY_FILTER_USE_KEY));
+  }
 
   /**
    * Facilitators with these facilitator settings and Key module secrets.
@@ -87,10 +94,10 @@ final class FacilitatorsTest extends UnitTestCase {
    * A URL set for the network comes before Circle's.
    */
   public function testTheUrlComesBeforeCircle(): void {
-    $f = $this->facilitators(['remote' => [self::SOLANA => ['url' => 'https://facilitator.example']]]);
-    $this->assertTrue($f->hasRemote(self::SOLANA));
+    $f = $this->facilitators(['remote' => [$this->solana() => ['url' => 'https://facilitator.example']]]);
+    $this->assertTrue($f->hasRemote($this->solana()));
     $this->assertFalse($f->hasRemote(self::ARC));
-    $this->assertInstanceOf(HttpFacilitator::class, $f->for(self::SOLANA, NULL));
+    $this->assertInstanceOf(HttpFacilitator::class, $f->for($this->solana(), NULL));
   }
 
   /**
@@ -106,8 +113,8 @@ final class FacilitatorsTest extends UnitTestCase {
    * The site never settles Solana itself, even if asked to.
    */
   public function testSolanaIsNeverSettledByTheSite(): void {
-    $f = $this->facilitators(['own_networks' => [self::SOLANA], 'own_key_id' => 'gas'], ['gas' => self::GAS_KEY]);
-    $this->assertFalse($f->settlesItself(self::SOLANA));
+    $f = $this->facilitators(['own_networks' => [$this->solana()], 'own_key_id' => 'gas'], ['gas' => self::GAS_KEY]);
+    $this->assertFalse($f->settlesItself($this->solana()));
   }
 
   /**
@@ -133,9 +140,9 @@ final class FacilitatorsTest extends UnitTestCase {
    * A facilitator URL must be https.
    */
   public function testPlainHttpUrlRefuses(): void {
-    $f = $this->facilitators(['remote' => [self::SOLANA => ['url' => 'http://facilitator.example']]]);
+    $f = $this->facilitators(['remote' => [$this->solana() => ['url' => 'http://facilitator.example']]]);
     $this->expectException(FacilitatorException::class);
-    $f->for(self::SOLANA, NULL);
+    $f->for($this->solana(), NULL);
   }
 
   /**
@@ -161,7 +168,7 @@ final class FacilitatorsTest extends UnitTestCase {
    */
   public function testFeePayerWithoutUrlRefuses(): void {
     $this->expectException(FacilitatorException::class);
-    $this->facilitators([])->feePayer(self::SOLANA);
+    $this->facilitators([])->feePayer($this->solana());
   }
 
 }

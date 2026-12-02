@@ -14,6 +14,7 @@ use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use Quebracho\X402\Networks;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
@@ -22,11 +23,23 @@ use Symfony\Component\HttpFoundation\Request;
 #[Group('x402_pay')]
 final class SolanaTransactionControllerTest extends UnitTestCase {
 
-  private const NETWORK = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
-  private const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+  /**
+   * The first Solana network the library knows.
+   */
+  private static function network(): string {
+    return array_key_first(array_filter(Networks::all(), fn($id) => str_starts_with($id, 'solana:'), ARRAY_FILTER_USE_KEY));
+  }
+
+  /**
+   * That network's USDC.
+   */
+  private static function usdc(): string {
+    return Networks::all()[self::network()]['asset'];
+  }
+
   private const SELLER = '11111111111111111111111111111111';
   private const BUYER = 'Vote111111111111111111111111111111111111111';
-  private const PAYER_OF_FEES = 'SysvarRent111111111111111111111111111111111';
+  private const PAYER_OF_FEES = 'Stake11111111111111111111111111111111111111';
 
   /**
    * The controller, with a flood that allows or refuses and a mocked node.
@@ -51,8 +64,8 @@ final class SolanaTransactionControllerTest extends UnitTestCase {
   private static function body(array $accepted = [], ?string $buyer = self::BUYER): array {
     return [
       'accepted' => $accepted + [
-        'network' => self::NETWORK,
-        'asset' => self::USDC,
+        'network' => self::network(),
+        'asset' => self::usdc(),
         'amount' => '10000',
         'payTo' => self::SELLER,
         'extra' => ['feePayer' => self::PAYER_OF_FEES],
@@ -79,13 +92,13 @@ final class SolanaTransactionControllerTest extends UnitTestCase {
       'not json' => ['{nope'],
       'empty body' => [''],
       'an EVM network' => [self::body(['network' => 'eip155:8453'])],
-      'an unknown Solana network' => [self::body(['network' => 'solana:unknownunknownunknownunknown'])],
+      'an unknown Solana network' => [self::body(['network' => 'solana:unknown'])],
       'another token than the network USDC' => [self::body(['asset' => self::SELLER])],
       'an amount that is not digits' => [self::body(['amount' => '1.5'])],
       'a negative amount' => [self::body(['amount' => '-5'])],
       'no amount' => [
         [
-          'accepted' => ['network' => self::NETWORK, 'asset' => self::USDC, 'payTo' => self::SELLER],
+          'accepted' => ['network' => self::network(), 'asset' => self::usdc(), 'payTo' => self::SELLER],
           'buyer' => self::BUYER,
         ],
       ],
