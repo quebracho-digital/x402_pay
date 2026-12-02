@@ -276,7 +276,7 @@ with (a viem buyer and the vector generator) are gone, by rule: no
 dependency tree we did not read gets near a wallet key. See
 [Ombú's README](https://github.com/quebracho-digital/ombu#no-nodejs-on-purpose).
 
-The library comes from Packagist (`quebracho/x402` `^0.4`). It ships
+The library comes from Packagist (`quebracho/x402` `^0.7.1`). It ships
 testnets only; this module adds Arc and Solana mainnet (`ModuleNetworks`).
 The gaps this module found in the library while moving onto it were reported
 upstream and are closed in `quebracho/x402` 0.2 and later.
