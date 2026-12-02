@@ -22,10 +22,26 @@ final class MarkdownFormatRouteFilter implements FilterInterface {
    * {@inheritdoc}
    */
   public function filter(RouteCollection $collection, Request $request): RouteCollection {
-    if (MarkdownPathProcessor::asked($request) && $request->getRequestFormat(NULL) === NULL) {
+    if (MarkdownPathProcessor::asked($request) && $request->getRequestFormat(NULL) === NULL && self::someRouteReadsMarkdown($collection)) {
       $request->setRequestFormat('markdown');
     }
     return $collection;
+  }
+
+  /**
+   * Whether any candidate route says it answers the markdown format.
+   *
+   * A page that does not (a view, a node) is read as HTML and converted by
+   * the gate: asking core for markdown there would only end in a 406.
+   */
+  private static function someRouteReadsMarkdown(RouteCollection $collection): bool {
+    foreach ($collection as $route) {
+      $formats = $route->getRequirement('_format');
+      if (is_string($formats) && in_array('markdown', array_map('trim', explode('|', $formats)), TRUE)) {
+        return TRUE;
+      }
+    }
+    return FALSE;
   }
 
 }
