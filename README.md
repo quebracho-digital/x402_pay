@@ -1,5 +1,13 @@
 # x402_pay
 
+[![Drupal 11.1+ · 12](https://img.shields.io/badge/Drupal-11.1%2B%20%C2%B7%2012-0678BE?logo=drupal&logoColor=white)](https://www.drupal.org/)
+[![PHP 8.3+](https://img.shields.io/badge/PHP-8.3%2B-777BB4?logo=php&logoColor=white)](https://www.php.net/)
+[![x402](https://img.shields.io/badge/payments-x402-2F6FEB)](https://www.x402.org/)
+![USDC on Arc and Solana](https://img.shields.io/badge/USDC-Arc%20%C2%B7%20Solana-2775CA)
+[![Built on quebracho/x402](https://img.shields.io/badge/built%20on-quebracho%2Fx402-777BB4?logo=php&logoColor=white)](https://github.com/quebracho-digital/x402)
+![Status: beta](https://img.shields.io/badge/status-beta-F0A030)
+[![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-blue)](LICENSE.txt)
+
 Drupal module that charges for any response over HTTP 402 (x402), in USDC on
 **Arc** (and **Solana**), and buys from other agents the same way.
 
