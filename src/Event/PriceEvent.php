@@ -46,6 +46,11 @@ final class PriceEvent extends Event {
   private string $mimeType = 'text/markdown';
 
   /**
+   * The HTTP method a buyer calls the resource with, as catalogued.
+   */
+  private string $method = 'GET';
+
+  /**
    * How long the buyer's payment stays valid, in seconds.
    */
   private int $timeout = Networks::TIMEOUT;
@@ -228,6 +233,29 @@ final class PriceEvent extends Event {
    */
   public function mimeType(): string {
     return $this->mimeType;
+  }
+
+  /**
+   * Says how a buyer calls the resource, announced in the discovery catalogue.
+   *
+   * GET unless the sale needs a body (a service that takes input: POST).
+   *
+   * @throws \InvalidArgumentException
+   *   For any other method: the sale answers GET and POST only.
+   */
+  public function setMethod(string $method): void {
+    $method = strtoupper($method);
+    if (!in_array($method, ['GET', 'POST'], TRUE)) {
+      throw new \InvalidArgumentException("A sale is called with GET or POST, not $method.");
+    }
+    $this->method = $method;
+  }
+
+  /**
+   * The HTTP method a buyer calls the resource with.
+   */
+  public function method(): string {
+    return $this->method;
   }
 
   /**

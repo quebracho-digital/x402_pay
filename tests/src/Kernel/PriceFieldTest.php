@@ -698,11 +698,21 @@ final class PriceFieldTest extends KernelTestBase {
       $e->setSeller($other);
       $e->setPrice('0.03');
       $e->setMimeType('application/json');
+      $e->setMethod('post');
     });
     $item = $this->discovery()['items'][0];
     $this->assertSame($other->address(), $item['accepts'][0]['payTo']);
     $this->assertSame('30000', $item['accepts'][0]['amount']);
     $this->assertSame('application/json', $item['metadata']['mimeType']);
+    $this->assertSame('POST', $item['metadata']['method']);
+  }
+
+  /**
+   * A sale is announced with GET or POST, nothing else.
+   */
+  public function testTheMethodIsGetOrPost(): void {
+    $this->listen(fn(PriceEvent $e) => $e->setMethod('DELETE'));
+    $this->assertSame([], $this->discovery()['items']);
   }
 
   /**

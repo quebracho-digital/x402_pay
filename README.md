@@ -250,11 +250,12 @@ Drupal module that charges for any response over HTTP 402 (x402), in USDC on
   sale, with the entity in the request's language, the view mode, the
   request and the account. A subscriber can change the price, make it free
   or deny it, choose the seller (one wallet per entity, e.g. per listing of
-  a market) and say what the buyer gets (`mimeType`) and how long the
-  payment stays
-  valid (`setTimeout()`: a slow delivery needs more than the default 60 s,
-  since settling comes after it). It starts at the
-  field's price, free for those with *Access x402 content free*. The
+  a market), say what the buyer gets (`mimeType`), the method the
+  catalogue announces (`setMethod()`: GET by default, POST for a service
+  that takes input; nothing else) and how long the payment stays valid
+  (`setTimeout()`: a slow delivery needs more than the default 60 s, since
+  settling comes after it). It starts at the field's price, free for those
+  with *Access x402 content free*. The
   catalogue asks the same question, so it announces what the sale will
   charge, and to whom. ECA support (`x402_pay_eca`) comes later.
 - **The delivery event** (`Drupal\x402_pay\Event\DeliveryEvent`): once the

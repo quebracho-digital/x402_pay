@@ -109,7 +109,7 @@ final class Catalog {
       'accepts' => $this->delivery->offers($quote, $item),
       'metadata' => [
         'description' => (string) $entity->label(),
-        'method' => 'GET',
+        'method' => $quote->method(),
         'mimeType' => $quote->mimeType(),
         'viewMode' => $item->viewMode(),
         'language' => $entity->language()->getId(),
