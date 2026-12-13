@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\x402_pay\Functional;
 
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\field\Entity\FieldConfig;
 use Drupal\field\Entity\FieldStorageConfig;
@@ -23,6 +24,7 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
  */
 #[Group('x402_pay')]
 #[RunTestsInSeparateProcesses]
+#[IgnoreDeprecations]
 final class MarkdownifyTest extends BrowserTestBase {
 
   use EntityReferenceFieldCreationTrait;

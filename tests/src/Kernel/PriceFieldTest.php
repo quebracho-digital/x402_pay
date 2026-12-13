@@ -716,6 +716,20 @@ final class PriceFieldTest extends KernelTestBase {
   }
 
   /**
+   * A sale announced as POST refuses other methods before any 402.
+   */
+  public function testPostSaleRefusesGet(): void {
+    $this->listen(fn(PriceEvent $e) => $e->setMethod('POST'));
+    $response = $this->get('/x402/entity_test/1');
+    $this->assertSame(405, $response->getStatusCode(), $response->getContent());
+    $this->assertSame('POST', $response->headers->get('Allow'));
+    $this->assertFalse($response->headers->has(PaymentHeaders::REQUIRED));
+
+    $request = Request::create('/x402/entity_test/1', 'POST', content: '{"q":"hi"}');
+    $this->assertSame(402, $this->container->get('http_kernel')->handle($request)->getStatusCode());
+  }
+
+  /**
    * The discovery leaves out what is denied.
    */
   public function testTheDiscoveryLeavesOutWhatIsDenied(): void {

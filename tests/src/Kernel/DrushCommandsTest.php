@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\x402_pay\Kernel;
 
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\x402_pay\Drush\Commands\X402Commands;
 use Drush\Log\DrushLoggerManager;
@@ -22,6 +23,7 @@ use Symfony\Component\Console\Output\BufferedOutput;
  */
 #[Group('x402_pay')]
 #[RunTestsInSeparateProcesses]
+#[IgnoreDeprecations]
 final class DrushCommandsTest extends KernelTestBase {
 
   /**

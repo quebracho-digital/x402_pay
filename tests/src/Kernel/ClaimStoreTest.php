@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\x402_pay\Kernel;
 
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\x402_pay\ClaimStore;
 use PHPUnit\Framework\Attributes\Group;
@@ -12,6 +13,7 @@ use PHPUnit\Framework\Attributes\Group;
  * A payment is claimed once; a release makes it claimable again.
  */
 #[Group('x402_pay')]
+#[RunTestsInSeparateProcesses]
 final class ClaimStoreTest extends KernelTestBase {
 
   /**

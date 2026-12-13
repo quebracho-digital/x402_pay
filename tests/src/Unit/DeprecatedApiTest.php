@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\x402_pay\Unit;
 
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use Drupal\Core\DependencyInjection\ContainerBuilder;
 use Drupal\Tests\UnitTestCase;
 use Drupal\x402_pay\Buyer;
@@ -34,6 +35,7 @@ use Quebracho\X402\Signer;
  */
 #[Group('x402_pay')]
 #[RunTestsInSeparateProcesses]
+#[IgnoreDeprecations]
 final class DeprecatedApiTest extends UnitTestCase {
 
   // Anvil's third test account.

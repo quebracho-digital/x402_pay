@@ -70,6 +70,11 @@ class Delivery {
     if ($event->isDenied()) {
       return new JsonResponse(['error' => 'Not for sale to you'], 403);
     }
+    // A sale announced as POST takes its input in the body: any other
+    // method would pay (or get free) a delivery without it.
+    if ($event->method() === 'POST' && !$request->isMethod('POST')) {
+      return new JsonResponse(['error' => 'Call this with POST'], 405, ['Allow' => 'POST']);
+    }
     $deliver = fn() => $this->deliver($request, $entity, $item);
     if ($event->isFree()) {
       return $deliver();

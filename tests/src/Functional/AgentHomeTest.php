@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\x402_pay\Functional;
 
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use Drupal\Core\Entity\Entity\EntityViewDisplay;
 use Drupal\Core\Entity\Entity\EntityViewMode;
 use Drupal\Core\Session\AccountInterface;
@@ -22,6 +23,7 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
  */
 #[Group('x402_pay')]
 #[RunTestsInSeparateProcesses]
+#[IgnoreDeprecations]
 final class AgentHomeTest extends BrowserTestBase {
 
   /**

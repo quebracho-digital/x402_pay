@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\x402_pay\Functional;
 
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use Drupal\Tests\BrowserTestBase;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -16,6 +17,7 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
  */
 #[Group('x402_pay')]
 #[RunTestsInSeparateProcesses]
+#[IgnoreDeprecations]
 final class MarkdownRouteTest extends BrowserTestBase {
 
   /**
