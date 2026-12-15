@@ -252,7 +252,11 @@ Drupal module that charges for any response over HTTP 402 (x402), in USDC on
   or deny it, choose the seller (one wallet per entity, e.g. per listing of
   a market), say what the buyer gets (`mimeType`), the method the
   catalogue announces (`setMethod()`: GET by default, POST for a service
-  that takes input; nothing else) and how long the payment stays valid
+  that takes input; nothing else), what the buyer sends and gets back
+  (`setInput()`, `setOutput()`: a JSON Schema and an example, announced
+  with the method and the MIME type as the `bazaar` extension of the 402
+  and of each catalogue item, which a facilitator's discovery such as CDP's
+  Bazaar reads; it needs quebracho/x402 0.8 or later) and how long the payment stays valid
   (`setTimeout()`: a slow delivery needs more than the default 60 s, since
   settling comes after it). It starts at the field's price, free for those
   with *Access x402 content free*. The

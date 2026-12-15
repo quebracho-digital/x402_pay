@@ -101,7 +101,7 @@ final class Catalog {
     // An alias or a language prefix in the link: its own cache metadata.
     $url = $url->toString(TRUE);
     $cache->addCacheableDependency($url);
-    return [
+    return array_filter([
       'resource' => $url->getGeneratedUrl(),
       'type' => 'http',
       'x402Version' => 2,
@@ -114,7 +114,10 @@ final class Catalog {
         'viewMode' => $item->viewMode(),
         'language' => $entity->language()->getId(),
       ],
-    ];
+      // What the sale's 402 announces too: a discovery that crawls this
+      // catalogue reads the same `bazaar` as one that asks the sale.
+      'extensions' => $this->delivery->extensions($quote),
+    ], fn($value, $key) => $key !== 'extensions' || $value !== [], ARRAY_FILTER_USE_BOTH);
   }
 
 }

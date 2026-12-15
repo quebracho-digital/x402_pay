@@ -21,6 +21,7 @@ use Drupal\x402_pay\Facilitators;
 use Drupal\x402_pay\Plugin\Field\FieldType\X402PriceItem;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use Quebracho\X402\Bazaar;
 use Quebracho\X402\EvmExact;
 use Quebracho\X402\FacilitatorException;
 use Quebracho\X402\Facilitator;
@@ -686,6 +687,46 @@ final class PriceFieldTest extends KernelTestBase {
     $this->assertSame('text/markdown', $canonical['metadata']['mimeType']);
     $summary = array_values(array_filter($discovery['items'], fn($i) => str_ends_with($i['resource'], '/x402/entity_test/1/teaser')));
     $this->assertSame('2000', $summary[0]['accepts'][0]['amount']);
+  }
+
+  /**
+   * The 402 and the catalogue say how the sale is called, for discovery.
+   *
+   * The `bazaar` extension a facilitator's discovery (CDP's Bazaar) reads:
+   * by default a GET that answers markdown.
+   */
+  public function testTheSaleAnnouncesItselfForDiscovery(): void {
+    if (!class_exists(Bazaar::class)) {
+      $this->markTestSkipped('This release of quebracho/x402 has no Bazaar.');
+    }
+    $bazaar = $this->required('/x402/entity_test/1')['extensions']['bazaar'];
+    $this->assertSame(['type' => 'http', 'method' => 'GET'], $bazaar['info']['input']);
+    $this->assertSame(['type' => 'text', 'format' => 'markdown'], $bazaar['info']['output']);
+    $this->assertSame(Bazaar::DRAFT, $bazaar['schema']['$schema']);
+    $item = array_values(array_filter($this->discovery()['items'], fn($i) => str_ends_with($i['resource'], '/x402/entity_test/1')));
+    $this->assertSame($bazaar, $item[0]['extensions']['bazaar']);
+  }
+
+  /**
+   * A sale that takes input announces its schema and an example call.
+   */
+  public function testASaleThatTakesInputAnnouncesItsSchema(): void {
+    if (!class_exists(Bazaar::class)) {
+      $this->markTestSkipped('This release of quebracho/x402 has no Bazaar.');
+    }
+    $schema = ['type' => 'object', 'properties' => ['url' => ['type' => 'string']], 'required' => ['url']];
+    $this->listen(function (PriceEvent $e) use ($schema) {
+      $e->setMethod('POST');
+      $e->setMimeType('application/json');
+      $e->setInput($schema, ['url' => 'https://example.com']);
+    });
+    $response = $this->container->get('http_kernel')->handle(Request::create('/x402/entity_test/1', 'POST'));
+    $this->assertSame(402, $response->getStatusCode(), $response->getContent());
+    $bazaar = PaymentHeaders::decode($response->headers->get(PaymentHeaders::REQUIRED))['extensions']['bazaar'];
+    $this->assertSame(['type' => 'http', 'method' => 'POST', 'bodyType' => 'json', 'body' => ['url' => 'https://example.com']], $bazaar['info']['input']);
+    $this->assertSame($schema, $bazaar['schema']['properties']['input']['properties']['body']);
+    $this->assertSame(['type' => 'json'], $bazaar['info']['output']);
+    $this->assertTrue(Bazaar::fits(json_decode(json_encode($bazaar['info'])), $bazaar['schema']), 'The example fits the schema it is published with.');
   }
 
   /**

@@ -51,6 +51,26 @@ final class PriceEvent extends Event {
   private string $method = 'GET';
 
   /**
+   * What the buyer sends, as a JSON Schema, and an example of it.
+   */
+  private ?array $input = NULL;
+
+  /**
+   * An input that fits $input.
+   */
+  private mixed $inputExample = NULL;
+
+  /**
+   * What the buyer gets back, as a JSON Schema, and an example of it.
+   */
+  private ?array $output = NULL;
+
+  /**
+   * An answer that fits $output.
+   */
+  private mixed $outputExample = NULL;
+
+  /**
    * How long the buyer's payment stays valid, in seconds.
    */
   private int $timeout = Networks::TIMEOUT;
@@ -256,6 +276,65 @@ final class PriceEvent extends Event {
    */
   public function method(): string {
     return $this->method;
+  }
+
+  /**
+   * Says what the buyer sends: announced in the 402 and the catalogue.
+   *
+   * The `bazaar` extension a facilitator's discovery (CDP's Bazaar) reads:
+   * the body of a POST sale, as a JSON Schema, and an example call. An
+   * example that does not fit the schema is left out, with the schema, so
+   * the announcement never contradicts itself.
+   *
+   * @param array $schema
+   *   JSON Schema of the body (POST) or of the query parameters (GET).
+   * @param mixed $example
+   *   An input that fits it, e.g. ['url' => 'https://example.com'].
+   */
+  public function setInput(array $schema, mixed $example = NULL): void {
+    $this->input = $schema;
+    $this->inputExample = $example;
+  }
+
+  /**
+   * What the buyer sends, as a JSON Schema, or NULL when not said.
+   */
+  public function input(): ?array {
+    return $this->input;
+  }
+
+  /**
+   * An example of what the buyer sends, or NULL.
+   */
+  public function inputExample(): mixed {
+    return $this->inputExample;
+  }
+
+  /**
+   * Says what the buyer gets back, as a JSON Schema and an example.
+   *
+   * @param array $schema
+   *   JSON Schema of the answer.
+   * @param mixed $example
+   *   An answer that fits it.
+   */
+  public function setOutput(array $schema, mixed $example = NULL): void {
+    $this->output = $schema;
+    $this->outputExample = $example;
+  }
+
+  /**
+   * What the buyer gets back, as a JSON Schema, or NULL when not said.
+   */
+  public function output(): ?array {
+    return $this->output;
+  }
+
+  /**
+   * An example of the answer, or NULL.
+   */
+  public function outputExample(): mixed {
+    return $this->outputExample;
   }
 
   /**

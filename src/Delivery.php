@@ -16,6 +16,7 @@ use Drupal\x402_pay\Event\DeliveryEvent;
 use Drupal\x402_pay\Event\PriceEvent;
 use Drupal\x402_pay\Plugin\Field\FieldType\X402PriceItem;
 use League\HTMLToMarkdown\HtmlConverter;
+use Quebracho\X402\Bazaar;
 use Quebracho\X402\Networks;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
@@ -107,7 +108,36 @@ class Delivery {
       'entity_type' => $entity->getEntityTypeId(),
       'entity_id' => (string) $entity->id(),
     ];
-    return $this->gate->handle($request, $requirements, $resource, $seller, $deliver);
+    return $this->gate->handle($request, $requirements, $resource, $seller, $deliver, $this->extensions($event));
+  }
+
+  /**
+   * The extensions this sale's 402 and catalogue item announce: `bazaar`.
+   *
+   * What a facilitator's discovery (CDP's Bazaar) reads to list the sale:
+   * how it is called, what it takes (PriceEvent::setInput()) and what it
+   * gives (the MIME type, PriceEvent::setOutput()). Empty with a release of
+   * quebracho/x402 that has no Bazaar (before 0.8).
+   *
+   * @return array<string, array>
+   *   Extensions by name.
+   */
+  public function extensions(PriceEvent $quote): array {
+    if (!class_exists(Bazaar::class)) {
+      return [];
+    }
+    $mime = strtolower(trim(explode(';', $quote->mimeType())[0]));
+    $json = $mime === 'application/json' || str_ends_with($mime, '+json');
+    [$kind, $subtype] = explode('/', $mime, 2) + [1 => ''];
+    return Bazaar::http(
+      $quote->method(),
+      $quote->input(),
+      $quote->inputExample(),
+      $quote->output(),
+      $quote->outputExample(),
+      outputType: $json ? 'json' : 'text',
+      outputFormat: !$json && $kind === 'text' && $subtype !== 'plain' && $subtype !== '' ? $subtype : NULL,
+    );
   }
 
   /**

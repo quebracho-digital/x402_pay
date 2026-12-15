@@ -13,6 +13,7 @@ use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
+use Quebracho\X402\Bazaar;
 use Quebracho\X402\EvmExact;
 use Quebracho\X402\FacilitatorException;
 use Quebracho\X402\Field;
@@ -111,8 +112,11 @@ class PaymentGate {
    *   API key authenticates instead.
    * @param callable $handler
    *   Produces the paid response. Runs only after the payment verified.
+   * @param array $extensions
+   *   The 402's extensions by name, e.g. `bazaar` (Delivery::extensions());
+   *   none by default. Left out with a library release that takes none.
    */
-  public function handle(Request $request, array $requirements, array $resource, ?Signer $seller, callable $handler): Response {
+  public function handle(Request $request, array $requirements, array $resource, ?Signer $seller, callable $handler, array $extensions = []): Response {
     // Paused by hand (Stop): nothing is quoted, verified, claimed or charged.
     // Asked here for both switches, before the facilitator is even built; the
     // library asks its own again below, just before it settles.
@@ -264,6 +268,9 @@ class PaymentGate {
     $middleware = $seller->http(
       fn() => $offers,
       fn() => array_intersect_key($resource, array_flip(['url', 'description', 'mimeType'])),
+      // The 402's extensions (Delivery::extensions()): only a release of the
+      // library that takes them (Bazaar came with them) is handed any.
+      ...($extensions && class_exists(Bazaar::class) ? ['extensions' => fn() => $extensions] : []),
     );
     $response = $this->foundationFactory->createResponse($middleware->process($this->psrFactory->createRequest($request), $inner));
 
