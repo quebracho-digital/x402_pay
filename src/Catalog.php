@@ -65,9 +65,9 @@ final class Catalog {
         if ($access->isAllowed()) {
           foreach (X402PriceItem::all($entity) as $item) {
             try {
-              $quote = $this->delivery->quote($request, $entity, $item);
-              // A refusal varies too: whatever a listener declared counts.
-              $cache->addCacheableDependency($quote);
+              // What each listener declared counts, for a refusal or a
+              // throw too.
+              $quote = $this->delivery->quote($request, $entity, $item, $cache);
               if (!$quote->isDenied()) {
                 $items[] = $this->item($entity, $item, $quote, $cache);
               }

@@ -145,12 +145,26 @@ class Delivery {
    *
    * The field's answer, after the price event. The sale and the catalogue
    * both ask here, so the catalogue announces what the sale will charge.
+   * Given $cache, it collects what the listeners declared, even when one
+   * of them throws.
    */
-  public function quote(Request $request, FieldableEntityInterface $entity, X402PriceItem $item): PriceEvent {
-    return $this->eventDispatcher->dispatch(new PriceEvent(
+  public function quote(
+    Request $request,
+    FieldableEntityInterface $entity,
+    X402PriceItem $item,
+    ?CacheableMetadata $cache = NULL,
+  ): PriceEvent {
+    $event = new PriceEvent(
       $entity, $item, $item->viewMode(), $request, $this->currentUser, $item->prices(),
       $this->currentUser->hasPermission('access x402 content free'),
-    ));
+    );
+    try {
+      return $this->eventDispatcher->dispatch($event);
+    }
+    finally {
+      // Also when a listener throws: what it declared before still counts.
+      $cache?->addCacheableDependency($event);
+    }
   }
 
   /**

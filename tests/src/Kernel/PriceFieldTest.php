@@ -704,7 +704,8 @@ final class PriceFieldTest extends KernelTestBase {
     $this->assertSame(['type' => 'http', 'method' => 'GET'], $bazaar['info']['input']);
     $this->assertSame(['type' => 'text', 'format' => 'markdown'], $bazaar['info']['output']);
     $this->assertSame(Bazaar::DRAFT, $bazaar['schema']['$schema']);
-    $mine = fn($i) => str_ends_with($i['resource'], '/x402/entity_test/1');
+    // The field is canonical: the catalogue lists the entity's own URL.
+    $mine = fn($i) => str_ends_with($i['resource'], '/entity_test/1');
     $item = array_values(array_filter($this->discovery()['items'], $mine));
     $this->assertSame($bazaar, $item[0]['extensions']['bazaar']);
   }
@@ -736,6 +737,19 @@ final class PriceFieldTest extends KernelTestBase {
   }
 
   /**
+   * A listener that throws still varies the catalogue by what it declared.
+   */
+  public function testTheCatalogueVariesWithAListenerThatThrows(): void {
+    $this->listen(function (PriceEvent $e) {
+      $e->addCacheContexts(['url.query_args:tier']);
+      throw new \RuntimeException('No price for this tier.');
+    });
+    $cache = new CacheableMetadata();
+    $this->assertSame([], $this->container->get('x402_pay.catalog')->items(Request::create('/x402/discovery'), $cache));
+    $this->assertContains('url.query_args:tier', $cache->getCacheContexts());
+  }
+
+  /**
    * Without Bazaar in the library, a sale goes on with no extensions.
    *
    * The 402 and the catalogue are as before, also for a sale that declares
@@ -750,7 +764,8 @@ final class PriceFieldTest extends KernelTestBase {
     });
     $required = $this->required('/x402/entity_test/1');
     $this->assertArrayNotHasKey('extensions', $required);
-    $mine = fn($i) => str_ends_with($i['resource'], '/x402/entity_test/1');
+    // The field is canonical: the catalogue lists the entity's own URL.
+    $mine = fn($i) => str_ends_with($i['resource'], '/entity_test/1');
     $item = array_values(array_filter($this->discovery()['items'], $mine));
     $this->assertArrayNotHasKey('extensions', $item[0]);
   }
