@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\x402_pay\Kernel;
 
+use Drupal\Core\Cache\CacheableMetadata;
 use Drupal\Core\Entity\Entity\EntityViewMode;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\entity_test\Entity\EntityTest;
@@ -703,14 +704,61 @@ final class PriceFieldTest extends KernelTestBase {
     $this->assertSame(['type' => 'http', 'method' => 'GET'], $bazaar['info']['input']);
     $this->assertSame(['type' => 'text', 'format' => 'markdown'], $bazaar['info']['output']);
     $this->assertSame(Bazaar::DRAFT, $bazaar['schema']['$schema']);
-    $item = array_values(array_filter($this->discovery()['items'], fn($i) => str_ends_with($i['resource'], '/x402/entity_test/1')));
+    $mine = fn($i) => str_ends_with($i['resource'], '/x402/entity_test/1');
+    $item = array_values(array_filter($this->discovery()['items'], $mine));
     $this->assertSame($bazaar, $item[0]['extensions']['bazaar']);
+  }
+
+  /**
+   * What a price listener depends on reaches the catalogue's cache.
+   *
+   * A price that varies by more than permissions says so on the event, and
+   * the catalogue varies with it; so does a refusal.
+   */
+  public function testTheCatalogueVariesWithThePrice(): void {
+    $this->listen(function (PriceEvent $e) {
+      $e->addCacheContexts(['url.query_args:tier']);
+      $e->addCacheTags(['x402_pay_test_tier']);
+    });
+    $cache = new CacheableMetadata();
+    $items = $this->container->get('x402_pay.catalog')->items(Request::create('/x402/discovery'), $cache);
+    $this->assertNotEmpty($items);
+    $this->assertContains('url.query_args:tier', $cache->getCacheContexts());
+    $this->assertContains('x402_pay_test_tier', $cache->getCacheTags());
+
+    $this->listen(function (PriceEvent $e) {
+      $e->deny();
+      $e->mergeCacheMaxAge(0);
+    });
+    $cache = new CacheableMetadata();
+    $this->assertSame([], $this->container->get('x402_pay.catalog')->items(Request::create('/x402/discovery'), $cache));
+    $this->assertSame(0, $cache->getCacheMaxAge());
+  }
+
+  /**
+   * Without Bazaar in the library, a sale goes on with no extensions.
+   *
+   * The 402 and the catalogue are as before, also for a sale that declares
+   * its input: the module works on releases of quebracho/x402 before 0.8.
+   */
+  public function testWithoutBazaarTheSaleHasNoExtensions(): void {
+    if (class_exists(Bazaar::class)) {
+      $this->markTestSkipped('This release of quebracho/x402 has Bazaar: the tests above cover it.');
+    }
+    $this->listen(function (PriceEvent $e) {
+      $e->setInput(['type' => 'object'], []);
+    });
+    $required = $this->required('/x402/entity_test/1');
+    $this->assertArrayNotHasKey('extensions', $required);
+    $mine = fn($i) => str_ends_with($i['resource'], '/x402/entity_test/1');
+    $item = array_values(array_filter($this->discovery()['items'], $mine));
+    $this->assertArrayNotHasKey('extensions', $item[0]);
   }
 
   /**
    * A sale that takes input announces its schema and an example call.
    */
-  public function testASaleThatTakesInputAnnouncesItsSchema(): void {
+  public function testSaleWithInputAnnouncesItsSchema(): void {
     if (!class_exists(Bazaar::class)) {
       $this->markTestSkipped('This release of quebracho/x402 has no Bazaar.');
     }
@@ -723,10 +771,12 @@ final class PriceFieldTest extends KernelTestBase {
     $response = $this->container->get('http_kernel')->handle(Request::create('/x402/entity_test/1', 'POST'));
     $this->assertSame(402, $response->getStatusCode(), $response->getContent());
     $bazaar = PaymentHeaders::decode($response->headers->get(PaymentHeaders::REQUIRED))['extensions']['bazaar'];
-    $this->assertSame(['type' => 'http', 'method' => 'POST', 'bodyType' => 'json', 'body' => ['url' => 'https://example.com']], $bazaar['info']['input']);
+    $input = ['type' => 'http', 'method' => 'POST', 'bodyType' => 'json', 'body' => ['url' => 'https://example.com']];
+    $this->assertSame($input, $bazaar['info']['input']);
     $this->assertSame($schema, $bazaar['schema']['properties']['input']['properties']['body']);
     $this->assertSame(['type' => 'json'], $bazaar['info']['output']);
-    $this->assertTrue(Bazaar::fits(json_decode(json_encode($bazaar['info'])), $bazaar['schema']), 'The example fits the schema it is published with.');
+    $info = json_decode(json_encode($bazaar['info']));
+    $this->assertTrue(Bazaar::fits($info, $bazaar['schema']), 'The example fits the schema it is published with.');
   }
 
   /**

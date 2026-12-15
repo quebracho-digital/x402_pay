@@ -48,8 +48,7 @@ final class Catalog {
   public function items(Request $request, CacheableMetadata $cache, ?string $langcode = NULL): array {
     // ponytail: loads every entity with a price to count products; an index
     // (Search API) when a site sells more than a few thousand. Cached by
-    // permissions: a price event varying by anything else must not let this
-    // response be cached (no way to declare it yet).
+    // permissions, plus whatever each price event's listeners declare.
     $items = [];
     foreach ($this->entityFieldManager->getFieldMapByFieldType('x402_price') as $entityType => $fields) {
       $cache->addCacheTags([$entityType . '_list']);
@@ -67,6 +66,8 @@ final class Catalog {
           foreach (X402PriceItem::all($entity) as $item) {
             try {
               $quote = $this->delivery->quote($request, $entity, $item);
+              // A refusal varies too: whatever a listener declared counts.
+              $cache->addCacheableDependency($quote);
               if (!$quote->isDenied()) {
                 $items[] = $this->item($entity, $item, $quote, $cache);
               }

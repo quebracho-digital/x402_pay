@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Drupal\x402_pay\Event;
 
+use Drupal\Core\Cache\RefinableCacheableDependencyInterface;
+use Drupal\Core\Cache\RefinableCacheableDependencyTrait;
 use Drupal\Core\Entity\FieldableEntityInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\x402_pay\Plugin\Field\FieldType\X402PriceItem;
@@ -22,8 +24,14 @@ use Symfony\Contracts\EventDispatcher\Event;
  * the request's language), what is sold (the view mode), who asks and how.
  * Starts at the field's price, free for those with "access x402 content
  * free". The field says what is sold; this says what it costs right now.
+ *
+ * A listener whose answer varies by more than the user's permissions says
+ * so with addCacheContexts(), addCacheTags() or mergeCacheMaxAge(), so that
+ * cached responses built from the price, like the catalogue, vary with it.
  */
-final class PriceEvent extends Event {
+final class PriceEvent extends Event implements RefinableCacheableDependencyInterface {
+
+  use RefinableCacheableDependencyTrait;
 
   /**
    * Whether the sale was refused.
