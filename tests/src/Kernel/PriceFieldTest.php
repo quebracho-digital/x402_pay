@@ -739,7 +739,7 @@ final class PriceFieldTest extends KernelTestBase {
   /**
    * A listener that throws still varies the catalogue by what it declared.
    */
-  public function testTheCatalogueVariesWithAListenerThatThrows(): void {
+  public function testTheCatalogueVariesWithListenerThatThrows(): void {
     $this->listen(function (PriceEvent $e) {
       $e->addCacheContexts(['url.query_args:tier']);
       throw new \RuntimeException('No price for this tier.');
