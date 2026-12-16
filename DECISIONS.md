@@ -26,6 +26,32 @@
 6. **Written down.** Each decision below says what was rejected and when to
    revisit it. Scope and releases are the maintainer's call.
 
+## 2026-12-16 (unreleased)
+
+### Discovery reads the same `bazaar` from the 402 and from the catalogue
+
+A facilitator's discovery may ask the sale (and read its 402) or crawl
+`/x402/catalog`. Both get the `bazaar` extension from one place,
+`Delivery::extensions()`, built from the price event, so they cannot tell
+different stories. The module does not require `quebracho/x402` 0.8: with
+an older release `Bazaar` does not exist and the extension is left out, so a
+site upgrades the module and the library in either order. Rejected: a
+schema of our own per field in configuration. The listener that sets the
+price knows what the sale takes and gives; a second source would drift.
+Revisit when a site needs to describe a sale without writing a listener.
+
+### A price listener declares what it varies by, even when it throws
+
+The catalogue is cached per permissions. A listener that prices by country,
+by day or by anything else had no way to say so, and the cached catalogue
+showed one visitor's price to another. `PriceEvent` now carries cacheable
+metadata, and `Delivery::quote()` adds it to the catalogue's in a `finally`
+block: a listener that declared a context and then threw (the item is
+skipped) still makes the catalogue vary, because the skip itself depends on
+it. Rejected: catching the listener's exception inside `quote()`. Whether a
+throw skips an item or fails the page is the caller's choice, not the
+event's.
+
 ## 2026-12-02 (unreleased)
 
 ### A ".md" asks for the markdown format only where a route can answer it

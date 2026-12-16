@@ -32,6 +32,17 @@ Drupal module that charges for any response over HTTP 402 (x402), in USDC on
 
 ## What is new in this release
 
+- **Facilitators' discovery lists what a site sells.** With
+  `quebracho/x402` 0.8 or later, each sale's 402 and its catalogue item
+  carry the `bazaar` extension: how the sale is called (its method), what it
+  takes and what it gives. A price listener describes them with
+  `PriceEvent::setInput($schema, $example)` and `setOutput()`; without that,
+  the sale is announced in the generic shape. With 0.7 nothing changes.
+- **The catalogue varies with the price listeners.** `PriceEvent` is now a
+  cacheable dependency: a listener whose answer depends on more than the
+  user's permissions says so with `addCacheContexts()`, `addCacheTags()` or
+  `mergeCacheMaxAge()`, and the catalogue varies with it, also for an item
+  that a listener refused or that threw.
 - **Runs on `quebracho/x402` `^0.7.1`.** 0.7 adds A2A, EURC on Arc and a safe
   replay of a paid answer; nothing existing changes for a site.
 - **Sell in euros beside dollars.** A price field can carry an EURC price
